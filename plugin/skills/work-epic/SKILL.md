@@ -11,7 +11,7 @@ This skill does NOT invoke Plan Mode. It runs a sequence of implement/review sub
 
 ## Purpose
 
-Drive an entire epic from open issues to a reviewed PR off `main`. One feature branch, one clean commit per task, one PR per epic. Stops before merging — the user approves merges.
+Drive an entire epic from open issues to a reviewed PR into the PR base (`main` unless configured). One feature branch, one clean commit per task, one PR per epic. Stops before merging — the user approves merges.
 
 Use this when:
 - You have several issues under one epic that should ship as a single PR (logically inseparable, or small enough that splitting hurts review).
@@ -22,24 +22,36 @@ For one PR per issue: `/work-issue`. For multiple parallel PRs: `/work-fanout`.
 ## Inputs
 
 - An epic identifier (`/work-epic E0.1` or `/work-epic 100` for a GitHub umbrella issue number).
-- `.ffflow/config.yaml` — read for level, stack, capture backend.
+- Optional `--base <branch>` — branch from, and target, `<branch>` instead of the configured base. For stacked epics: `--base epic/99` builds on epic 99 before it merges.
+- `.ffflow/config.yaml` — read for level, stack, capture backend, and the optional `branches:`, `tracker:` and `code_host:` blocks.
 
 ## Outputs
 
-- One feature branch `epic/<epic-id>` off `origin/main`.
+- One feature branch `epic/<epic-id>` off `origin/<base>`.
 - One squashed commit per task.
-- One PR per epic, off `main`.
+- One PR per epic, into `<base>`.
 - Per-task issues closed and umbrella issue closed (Step 7) after the user merges.
 
 ## Dependencies
 
 - `work-issue` discipline applies inside each implement subagent (TDD loop, spec update, level-appropriate gates).
 - `self-review` discipline applies inside each review subagent.
-- Cartridge from `plan-capture` to resolve epic→issues (the active capture backend's "list child issues" semantics).
+- The active capture cartridge (`${CLAUDE_PLUGIN_ROOT}/skills/plan-capture/cartridges/<capture>.md`). Every tracker operation is one of its verbs: `list-children`, `view`, `transition`, `close`.
 
 ## Cross-cutting invariants
 
 These are non-negotiable.
+
+### Branch model and tracker
+
+Resolve them as `work-issue` does (its "Branch model and tracker" section): `<trunk>` from `branches.trunk` (default `main`), `<pr_base>` from `branches.pr_base` (default `<trunk>`), the tracker from `capture:` and `tracker:`. Then:
+
+- **`<start>`**, the branch this epic starts from: `--base` if given, else `<trunk>`.
+- **`<base>`**, the PR target: `--base` if given, else `<pr_base>`.
+
+Print one line for each non-default value, for example `branch model: trunk=integ, pr_base=integ (from .ffflow/config.yaml)` or `base: epic/99 (from --base; stacked)`. Follow the config over any prose default here.
+
+Tracker calls go through the cartridge's verbs only. `gh pr` belongs to the code host and stays as written. `branches.promotion` (how the trunk reaches production) isn't this skill's concern: work ends when the PR merges into `<base>`.
 
 ### Issue ordering
 
@@ -55,28 +67,29 @@ Each task uses a fresh implement subagent and a fresh review subagent. Reviews m
 
 This skill never merges. Even green PRs sit until the user approves. Step 7 (post-merge cleanup) runs only after the user confirms the merge happened.
 
+### Status transitions are opt-in
+
+Only when `tracker.status_map` has the key: `in_progress` as each task starts (Step 3a), `in_review` when the PR opens (Step 4). No map → no transitions, exactly as before. Transitions never close, reopen or relabel an issue; closing happens only in Step 7.
+
 ## Flow
 
 ### Step 1 — Resolve tasks
 
-The argument is the epic/umbrella issue number. For the GitHub backend:
+The argument is the epic/umbrella issue ref. Run the cartridge's verbs:
 
-```bash
-gh issue list --label "epic-<epic-id>" --state open --limit 100 --json number,title,labels
-gh issue view <epic-id> --json body   # epic checklist, used only for the legacy fallback below
-```
-
-For other backends, equivalent queries via the active capture cartridge.
+- `list-children <epic-id> open` — the tasks.
+- `view <epic-id>` — the epic's checklist, used only for the legacy fallback below.
 
 Parse the tasks. If every title carries a `T<N>` ordinal, extract it and sort numerically (natural sort — `T10` after `T2`). Per the **Issue ordering** invariant, if any title lacks a `T<N>`, fall back to the epic's checklist order for the entire task set and warn. **Print the resolved task list** (issue # + title in execution order) to the user before doing anything destructive. If zero issues found, stop and ask.
 
 ### Step 2 — Branch
 
 - Verify working tree is clean. If not, stop and ask.
-- `git fetch origin main`
-- `git checkout -b epic/<epic-id> origin/main`
+- `git fetch origin <start>`
+- `git checkout -b epic/<epic-id> origin/<start>`
+- Record `BASE_SHA=$(git rev-parse origin/<start>)`. A stacked epic needs it after its base merges (Step 6a).
 
-If the branch already exists, stop and ask whether to resume on it or recreate.
+If the branch already exists, stop and ask whether to resume on it or recreate. If `origin/<start>` doesn't exist, stop and ask.
 
 ### Step 3 — Per-task loop (sequential, in title order)
 
@@ -84,7 +97,7 @@ For each task `T<N>` (issue `#NN`):
 
 #### 3a. Capture starting SHA
 
-`git rev-parse HEAD` → remember as `START_SHA` for this task.
+`git rev-parse HEAD` → remember as `START_SHA` for this task. If `tracker.status_map.in_progress` is set, run `transition #NN in_progress`.
 
 #### 3b. Implement (fresh subagent)
 
@@ -102,7 +115,7 @@ Spawn a subagent via the Agent tool. Briefing:
 Spawn a fresh subagent. Do not reuse the implementer:
 
 - Review the diff `git diff $START_SHA..HEAD` against the issue's acceptance criteria.
-- Pull AC with the capture backend's `view-issue` equivalent.
+- Pull AC with the cartridge's `view` verb.
 - Run `just check-all`.
 - Apply the `self-review` checklist appropriate for the project's level.
 - Return either `PASS` or a concrete list of issues to fix. Be specific — `file:line` where possible.
@@ -124,11 +137,7 @@ Match the project's commit style (run `git log --oneline -10` first to see the c
 
 ### Step 4 — Open the PR
 
-Read the epic's title and description straight from the umbrella issue. `<epic-id>` is its issue number, so no search is needed (and none would work reliably: captured epic titles are `Epic: <plan title>`, with no id in them). For GitHub:
-
-```bash
-gh issue view <epic-id> --json title,body
-```
+Read the epic's title and description straight from the umbrella issue with the cartridge's `view <epic-id>`. `<epic-id>` is its ref, so no search is needed (and none would work reliably: captured epic titles are `Epic: <plan title>`, with no id in them).
 
 Use its title for the PR title, minus any leading `Epic:` prefix, and its body as the basis for the PR Summary.
 
@@ -138,14 +147,17 @@ Check whether the PR base is the repo's default branch:
 gh repo view --json defaultBranchRef -q .defaultBranchRef.name
 ```
 
-GitHub only honors closing keywords (`Closes #NN`) on PRs into the default branch. If the base (`main`) isn't it, the task issues won't close on merge, so say so at the top of the PR body (the `> Note` line below) and rely on Step 7. If the base is the default branch, drop the note.
+GitHub only honors closing keywords (`Closes #NN`) on PRs into the default branch. If `<base>` isn't it, the task issues won't close on merge, so say so at the top of the PR body (the `> Note` line below) and rely on Step 7. If `<base>` is the default branch, drop the note. On a non-GitHub tracker, drop the note; Step 7 closes the tasks either way.
+
+For a stacked epic (`--base` names a branch other than `<pr_base>`), add the `> Stacked on` line, so a later run and a human reviewer both know what to do when the base merges.
 
 Push and open the PR:
 
 ```bash
 git push -u origin epic/<epic-id>
-gh pr create --base main --title "Epic <epic-id> — <epic title>" --body "$(cat <<'EOF'
-> Note: this PR targets `main`, which is not the default branch (`<default>`). GitHub will not auto-close the task issues on merge; they are closed explicitly after merge.
+gh pr create --base <base> --title "Epic <epic-id> — <epic title>" --body "$(cat <<'EOF'
+> Note: this PR targets `<base>`, which is not the default branch (`<default>`). GitHub will not auto-close the task issues on merge; they are closed explicitly after merge.
+> Stacked on `<base>` (from `<BASE_SHA>`). When `<base>` merges, this PR is rebased or updated onto its target, retargeted, and re-gated.
 
 ## Summary
 <one-paragraph epic summary>
@@ -159,6 +171,8 @@ gh pr create --base main --title "Epic <epic-id> — <epic title>" --body "$(cat
 EOF
 )"
 ```
+
+If `tracker.status_map.in_review` is set, run `transition <ref> in_review` for each task.
 
 ### Step 5 — Holistic epic review (subagent)
 
@@ -177,23 +191,40 @@ Print the PR URL. Explicitly ask the user to approve the merge.
 
 **Do not merge.** The user merges.
 
+### Step 6a — Stacked epic: the base merged
+
+Applies only when the PR carries a `> Stacked on` line. Run it when resuming, or when the user says the base landed. Check whether the base merged and where:
+
+```bash
+gh pr view <base> --json state,baseRefName    # <base> is the base branch's name
+```
+
+Not merged → nothing to do. Merged into `<new-base>` (normally `<pr_base>`):
+
+1. `git fetch origin <new-base>`.
+2. Bring the epic onto `<new-base>`, without ever force-pushing:
+   - **Branch not yet pushed** (the base merged mid-run): `git rebase --onto origin/<new-base> <BASE_SHA>`.
+   - **Branch already pushed** (the usual case, the PR exists): rebasing would need a force push, which this skill never does. Merge instead: `git merge origin/<new-base>`.
+   - Conflicts → stop and ask.
+3. Rerun the gates: `just check-all` green, then the Step 5 holistic review.
+4. Push, then retarget: `gh pr edit <pr> --base <new-base>`.
+5. Rewrite the PR body's header lines for `<new-base>`: drop `> Stacked on`, and recheck the default-branch `> Note`.
+
+From here, `<base>` is `<new-base>`.
+
 ### Step 7 — Post-merge cleanup
 
-Once the PR has merged (the user either merged themselves or asked you to merge after approving), do this cleanup pass:
+Once the PR has merged (the user either merged themselves or asked you to merge after approving), do this cleanup pass. If it merged into a stacked base that hasn't itself landed, the work isn't integrated yet: leave the issues open, say so, and close them after the base lands.
 
-1. Close each per-task issue with a back-link to the PR. This step is what closes them: the epic PR carries no closing keywords, and GitHub ignores those anyway when the base isn't the default branch. Skip any issue already closed. `gh issue close` only takes one issue per invocation:
-   ```bash
-   gh issue close <NN> -c "Landed in PR #<PR> (epic <epic-id>)."
-   ```
+1. Close each per-task issue with the cartridge's `close` verb and a back-link to the PR. This step is what closes them: the epic PR carries no closing keywords, and GitHub ignores those anyway when the base isn't the default branch. `close` skips issues already done and lands them in `tracker.status_map.done` when that's set. One issue per call:
+   - `close #NN "Landed in PR #<PR> (epic <epic-id>)."`
 
 2. Close the umbrella issue:
-   ```bash
-   gh issue close <umbrella-num> -c "Epic <epic-id> landed in PR #<PR>."
-   ```
+   - `close <epic-id> "Epic <epic-id> landed in PR #<PR>."`
 
-3. Sync local `main` and delete the local epic branch if it still exists. (`gh pr merge --delete-branch` may have removed it already; tolerate that.)
+3. Sync the local base and delete the local epic branch if it still exists. (`gh pr merge --delete-branch` may have removed it already; tolerate that.)
    ```bash
-   git checkout main && git pull origin main
+   git checkout <base> && git pull origin <base>
    git branch -d epic/<epic-id> 2>/dev/null || true
    ```
 
@@ -201,13 +232,14 @@ Once the PR has merged (the user either merged themselves or asked you to merge 
 
 - **Never reuse a subagent across implement/review boundaries.** Reviews must be independent.
 - **Any unexpected state** (dirty tree, branch exists, missing label, no AC on issue) → stop and ask; don't auto-recover destructively.
-- **Never `--force` push or `reset --hard` to a SHA you don't fully control.**
+- **Never `--force` push or `reset --hard` to a SHA you don't fully control.** A stacked epic whose base merged gets a merge, not a force-pushed rebase (Step 6a).
 - **Don't merge.** The user's role. Post-merge cleanup in Step 7 happens *after* the merge is confirmed.
 - **Don't fan out within an epic.** This skill is sequential by design. Use `/work-fanout` if you want parallelism (different shape — one PR per issue, not one PR per epic).
+- **Don't touch the `ready` label**, and don't change issue state before Step 7 except through mapped `transition`s.
 
 ## Idempotency / resume
 
-- Re-running on an existing `epic/<epic-id>` branch with an open PR: resume by computing which tasks are already squash-committed (parse commit messages for issue refs), skip those, continue from the next.
+- Re-running on an existing `epic/<epic-id>` branch with an open PR: resume by computing which tasks are already squash-committed (parse commit messages for issue refs), skip those, continue from the next. If the PR has a `> Stacked on` line, run Step 6a's check first.
 - Mid-loop crash: the previous squashed commits stay; only the in-flight task needs to restart at Step 3a.
 
 ## Friction addressed
@@ -216,6 +248,7 @@ Once the PR has merged (the user either merged themselves or asked you to merge 
 - Review accidentally being done by the same agent that wrote the code.
 - Cleanup forgotten after merge (issues left open).
 - Epic-level integration regressions that per-task review misses.
+- Stacked epics left targeting a merged base.
 
 ## Anti-patterns
 
@@ -223,5 +256,6 @@ Once the PR has merged (the user either merged themselves or asked you to merge 
 - Skipping the holistic Step 5 review. Per-task reviews miss integration issues.
 - Squashing before review passes. Lose the intermediate commits before they've been judged.
 - Merging without user approval. Even if PR is green.
-- Cleanup before merge. Issues stay open until the PR is actually in `main`.
-- Searching for the epic by title. `<epic-id>` is the issue number; `gh issue view` it.
+- Cleanup before merge. Issues stay open until the PR is actually in `<base>`.
+- Searching for the epic by title. `<epic-id>` is its ref; run `view` on it.
+- Calling the tracker directly instead of through a cartridge verb.

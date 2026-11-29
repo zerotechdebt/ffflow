@@ -15,9 +15,9 @@ Run several `work-issue` instances in parallel, one per issue, each in an isolat
 
 ## Inputs
 
-- A list of issue IDs (`/work-fanout 101 102 103 104`), **or**
+- A list of issue refs (`/work-fanout 101 102 103 104`, or `ENG-7 ENG-8` on Linear), **or**
 - An epic identifier (`/work-fanout --epic 100`) — discovers all open child task issues.
-- `.ffflow/config.yaml` — read for level, stack, capture backend.
+- `.ffflow/config.yaml` — read for level, stack, capture backend, and the optional `branches:` and `tracker:` blocks.
 
 ## Outputs
 
@@ -30,6 +30,9 @@ Run several `work-issue` instances in parallel, one per issue, each in an isolat
 
 - `work-issue` — invoked by each subagent.
 - `worktrees` — used to create the isolated copies.
+- The active capture cartridge (`${CLAUDE_PLUGIN_ROOT}/skills/plan-capture/cartridges/<capture>.md`) — `list-children` for `--epic`.
+
+Resolve the branch model and tracker as `work-issue` does (its "Branch model and tracker" section), and print its one-line notices once for the whole run. Each subagent's `work-issue` applies the same config: branches from `origin/<trunk>`, PRs into `<pr_base>`, transitions only per `tracker.status_map`.
 
 ## Cross-cutting invariants
 
@@ -52,7 +55,7 @@ A subagent that has been silent for **> 10 minutes** without producing a commit 
 ### 1. Resolve task list
 
 - Direct issue IDs: use as-is.
-- `--epic N`: `gh issue list --label epic-N --state open` (or equivalent for non-GH backends).
+- `--epic N`: the cartridge's `list-children N open`.
 - Dedupe; sort by `depends_on` so prerequisites schedule first.
 
 ### 2. Resume awareness
@@ -64,7 +67,7 @@ For each task:
   - **PR open** → resume this subagent (give it the existing worktree).
   - **PR draft, stalled** → resume with explicit "previously stalled" briefing.
 - Check `worktrees/<task-id>/` — no worktree yet?
-  - Create from main.
+  - Create from `origin/<trunk>`.
 
 ### 3. Spawn subagents
 

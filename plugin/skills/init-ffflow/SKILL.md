@@ -55,6 +55,10 @@ Notably **not** outputs:
   - Multiple language signals → propose `stack: polyglot`.
 - Detect test/coverage tooling already in place (pytest, vitest, etc.) for the proposal.
 - Probe `gh auth status` (silent — `gh auth status >/dev/null 2>&1`). On success, capture the result for the next step.
+- Detect the branch model:
+  - Default branch: `gh repo view --json defaultBranchRef -q .defaultBranchRef.name` when `gh` is authenticated, else `git symbolic-ref --short refs/remotes/origin/HEAD` (strip `origin/`).
+  - Integration branch: `git ls-remote --heads origin integ integration develop dev`.
+  - Default branch `main` and no integration branch → propose no `branches:` block. Otherwise propose one (step 2).
 
 ### 2. Confirm with user
 
@@ -94,6 +98,37 @@ Proposed .ffflow/config.yaml:
 
 Accept (a), edit a field (e), or abort (x)?
 ```
+
+**When the branch model isn't plain `main`,** add a `branches:` block to the proposal and ask the user to confirm the trunk. Examples:
+
+```yaml
+# integration branch: every PR into integ; a release merges integ → main on a green full suite
+branches:
+  trunk: integ             # where work integrates; epic and issue branches start here
+  pr_base: integ           # default PR target; defaults to trunk
+  promotion:
+    kind: merge            # none | merge | tag
+    to: main               # kind: merge → the branch trunk merges into
+    requires: [full-suite] # gates that must be green on the promoted commit
+    approval: required     # required | none
+
+# trunk main, released by tag with approval
+branches:
+  trunk: main
+  promotion:
+    kind: tag
+    tag_pattern: "v*"
+    requires: [full-suite]
+    approval: required
+
+# default branch isn't main
+branches:
+  trunk: master
+```
+
+Every key is optional: `trunk` defaults to `main`, `pr_base` to `trunk`, `promotion.kind` to `none`. The work skills branch from `trunk` and open PRs into `pr_base`; they never promote. `promotion` records how trunk reaches production; the justfile's `promote` recipe and CI read it. When the trunk isn't GitHub's default branch, `Closes #N` never fires on PRs into it, so the work skills close issues explicitly after merge.
+
+Optional tracker settings (`tracker.transport`, `tracker.status_map`) are documented in `plan-capture`'s "Tracker protocol" section. Don't propose them unprompted; mention them when the user picks `jira` or `linear`, where an MCP connector or ticket transitions are common asks.
 
 Default level is **L1** (light hexagonal layering + defect-driven specs, no Gherkin or RIDs yet). L0 is a deliberate downgrade choice; L2/L3 are deliberate upgrades.
 

@@ -51,6 +51,7 @@ What `plan-capture`'s [GitHub cartridge](../skills/plan-capture/cartridges/githu
 - **Dependencies** are recorded on the dependent task as a comment containing a line that begins `Depends on #<number>`. The number is an issue **in the same repository**, possibly under another epic. Integrators may read such lines from task bodies as well as comments.
 - **Captured issues are self-sufficient.** Each task issue carries what `work-epic` needs to execute it, together with the repository checkout. Execution never depends on planning files that live only on the machine that captured them (`/tmp/ffflow-plans/…`).
 - **Capture never changes issue state.** It does not close, reopen, or otherwise transition issues, and it never applies or removes the `ready` label. It may add other labels.
+- **Labels stay authoritative.** A repository may opt in to native sub-issues or a GitHub Projects board (`tracker.sub_issues`, `tracker.project`). Those are added alongside the labels above, never instead of them.
 
 **The `ready` label is reserved for integrators.** fffactory uses it as its human "dispatch this epic" gate. FFFlow will not apply, remove or interpret `ready` without a major bump. fffactory plans to make its readiness label configurable (defaulting to `fff-ready`); once that ships, this reservation can be revisited.
 
@@ -60,9 +61,11 @@ The one skill integrators may start unattended. Given an epic issue number, on t
 
 - **Resolves** the epic's open tasks (§3) and executes them in FFFlow's task order.
 - **Works in the current checkout.** It never creates a worktree, so it is safe inside one the integrator created. The working tree must be clean.
-- **Uses one branch, `epic/<epic-number>`.** Integrators may treat a remote `epic/<epic-number>` branch as a sign that the epic is underway or done. If the branch already exists, the skill stops and asks. It branches from `origin/main` today; integrators that need another base must instruct the agent (see `--base` below).
+- **Uses one branch, `epic/<epic-number>`.** Integrators may treat a remote `epic/<epic-number>` branch as a sign that the epic is underway or done. If the branch already exists, the skill stops and asks. It branches from `origin/<trunk>` and targets `<pr_base>`, from `.ffflow/config.yaml` `branches.trunk` (default `main`) and `branches.pr_base` (default the trunk), and prints a one-line notice when either isn't the default.
+- **`--base <branch>`** (since 0.5.0) branches from, and targets, `<branch>` instead, for stacked epics. The PR body records the base in a line beginning `> Stacked on`. Once the base merges, a later run brings the epic onto the base's target (a rebase if the branch was never pushed, otherwise a merge, so it still never force-pushes), retargets the PR, and reruns the gates.
 - **Produces one pull request** from `epic/<epic-number>` that references every task as `#<task-number>` in its title or body. No particular PR title or closing keyword is promised.
 - **Keeps the human merge boundary.** It never merges and never force-pushes. Closing task and epic issues happens only after a human confirms the merge.
+- **Leaves issue state alone until the merge,** unless the repository sets `tracker.status_map`. Then it moves each task to the mapped in-progress and in-review statuses; on GitHub that sets a Projects board field only, never a label or the open/closed state. Task issues stay open, and `ready` is never touched.
 - **Stops and asks** on unexpected state: a dirty tree, an existing branch, a task without acceptance criteria, a review that fails three cycles, or zero tasks resolved. An unattended integrator must give those questions somewhere to land (fffactory uses Paseo's question queue).
 
 ### `/fff:work-issue <issue-number>`
@@ -77,7 +80,8 @@ These support FFFlow's own execution workflow and stay free to evolve together, 
 - Task-title ordinals (`T<N> — <title>`) and how `work-epic` orders tasks.
 - The epic body's `## Tasks` checklist, and the `## Working notes` section on tasks.
 - One commit per task, commit-message wording, and the PR title.
-- How `work-epic` reads the epic's title and body (today `gh issue view <epic-number>`).
+- How `work-epic` reads the epic's title and body (today the cartridge's `view` verb, which is `gh issue view <epic-number>` on GitHub).
+- The tracker verbs inside the capture cartridges, and their names (see below).
 
 ## Not yet in the surface
 
@@ -85,10 +89,9 @@ Integrator needs FFFlow hasn't adopted. Each becomes part of the surface when it
 
 | Need | From | Status |
 |---|---|---|
-| **`work-epic --base <branch>`.** Branch from, and target, a base other than `main`, for stacked epics and for repositories whose declared branch isn't `main`. Includes the stacked-PR lifecycle: record the base, then rebase, retarget and rerun the gates once the base merges. | fffactory ([factory#66](https://github.com/yaunder/factory/issues/66)) | Proposed |
 | **An executor seam in `work-fanout`.** Keep today's in-session default and fanout reporting, while allowing tasks to run as separately supervised agents in workspaces owned by someone else. Paseo is fffactory's implementation; the seam stays general. | fffactory ([factory#65](https://github.com/yaunder/factory/issues/65)) | Proposed |
 | **Single-task dispatch with `work-issue`.** Readiness, dependencies between tasks in one epic, per-task review. | fffactory | Needs discussion |
-| **Tracker-independent issue access.** Operations such as `find-epic` and `find-epic-issues` exposed through one skill backed by the active capture cartridge, so integrators call FFFlow rather than reading GitHub labels directly. That would shrink §3 to a few skill calls. | fffactory | Needs discussion |
+| **Tracker-independent issue access.** Operations such as `find-epic` and `find-epic-issues` exposed through one skill backed by the active capture cartridge, so integrators call FFFlow rather than reading GitHub labels directly. That would shrink §3 to a few skill calls. As of 0.5.0 the operations exist inside FFFlow: every capture cartridge defines eight tracker verbs (`create-epic`, `create-task`, `link`, `view`, `list-children`, `comment`, `transition`, `close`) that the work skills call. They are not yet a callable surface for integrators. | fffactory | Needs discussion |
 | **Shared work claims and progress.** Execution recording claims and status in the tracker itself, so several factories, or a factory and a person, can work the same repository without duplicating an epic and anyone can report on progress. Today the only cross-machine signal is the `epic/<n>` branch, which `work-epic` pushes only when the PR opens. | fffactory | Needs discussion |
 | **Audit invocation and results.** How an integrator runs FFFlow's audits and gets a report on spec adherence. | fffactory | Needs discussion |
 

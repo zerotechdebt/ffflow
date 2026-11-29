@@ -69,6 +69,8 @@ Read `metadata.json` plus sanity check files on disk:
 - `tasks/` populated? How many?
 - `captured.json` present?
 
+Issue ids in the report come from `captured.json`. This skill never queries the tracker; if it ever needs live issue state, it goes through the capture cartridge's `view` / `list-children` verbs like every other skill.
+
 ### 3. Report
 
 ```
