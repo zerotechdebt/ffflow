@@ -193,7 +193,7 @@ a.root-card:hover { border-color: var(--ink-3); }
 .rows li { scroll-margin-top: 16px; }
 .rows .marker { margin-left: 8px; }
 
-.inc { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 2px 12px; padding: 14px 4px; border-bottom: 1px solid var(--line); }
+.inc { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 2px 12px; padding: 14px 4px; border-bottom: 1px solid var(--line); }
 .inc .num { font-weight: 600; color: var(--ink-3); }
 .inc .name { font-weight: 600; display: flex; gap: 8px; align-items: center; }
 .inc dl { grid-column: 2; display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 2px 10px; margin: 4px 0 0; font-size: 13px; }
@@ -348,6 +348,18 @@ td.n { font-variant-numeric: tabular-nums; }
   };
   const sg = (s) => STAGE[s] || STAGE.unknown;
 
+  // Increment delivery, rolled up from the phases whose Delivers: line names it.
+  const INC = {
+    delivered:   { label: "delivered",   icon: "✓", c: "var(--st-done)",     cls: "" },
+    in_progress: { label: "in progress", icon: "▶", c: "var(--st-progress)", cls: "" },
+    planned:     { label: "planned",     icon: "",  c: "var(--st-progress)", cls: "idle" },
+    deferred:    { label: "deferred",    icon: "=", c: "var(--st-idle)",     cls: "idle" },
+    unplanned:   { label: "unplanned",   icon: "",  c: "var(--st-idle)",     cls: "idle" },
+    unlinked:    { label: "not linked",  icon: "?", c: "var(--st-unknown)",  cls: "unknown" },
+  };
+  const incPill = (s, opts = {}) => pill(s, { ...opts, spec: INC[s] || INC.unlinked });
+  const incProgress = (p) => p.increments_progress || { total: p.increments.length, delivered: 0 };
+
   // DOM helper: text is always set via text nodes, never parsed as HTML.
   function h(tag, attrs, ...kids) {
     const el = document.createElement(tag);
@@ -369,12 +381,12 @@ td.n { font-variant-numeric: tabular-nums; }
       opts.bare ? h("span", { class: "sr", style: { position: "absolute", width: "1px", height: "1px", overflow: "hidden", clip: "rect(0 0 0 0)" } }, s.label) : s.label);
   };
 
-  const meter = (done, total, wide) => {
+  const meter = (done, total, wide, what = "tasks closed") => {
     const pct = total ? Math.round((100 * done) / total) : 0;
     const c = total && done === total ? "var(--st-done)" : "var(--st-progress)";
     return h("span", { class: `meter${wide ? " wide" : ""}`, role: "meter", "aria-valuemin": 0,
-      "aria-valuemax": total, "aria-valuenow": done, "aria-label": `${done} of ${total} tasks closed`,
-      title: `${done} of ${total} tasks closed`, style: { "--w": `${pct}%`, "--c": c } });
+      "aria-valuemax": total, "aria-valuenow": done, "aria-label": `${done} of ${total} ${what}`,
+      title: `${done} of ${total} ${what}`, style: { "--w": `${pct}%`, "--c": c } });
   };
 
   const stagePill = (stage, opts = {}) => pill(stage, { ...opts, spec: sg(stage) });
@@ -570,7 +582,9 @@ td.n { font-variant-numeric: tabular-nums; }
     const prdRow = (p) => h("li", {}, h("a", { class: "ov-row", href: href("prd", p.slug) },
       h("span", { class: "nm" }, h("span", { class: "name" }, p.title || p.slug),
         h("span", { class: "now" }, p.roots.length ? `Planned as ${p.roots.join(", ")}` : p.ready_for_planning ? "Ready for planning" : `Round ${p.state.round || "?"} of ${p.state.round_cap || "?"}`)),
-      h("span", { class: "strip" }), stagePill(p.stage), h("span", { class: "prog muted" }, `${p.questions.open} open question${p.questions.open === 1 ? "" : "s"}`)));
+      incStrip(p), stagePill(p.stage), p.increments_linked && p.increments.length
+        ? h("span", { class: "prog" }, meter(incProgress(p).delivered, incProgress(p).total, false, "increments delivered"), `${incProgress(p).delivered}/${incProgress(p).total}`)
+        : h("span", { class: "prog muted" }, `${p.questions.open} open question${p.questions.open === 1 ? "" : "s"}`)));
     const fact = (...kids) => h("div", { class: "val" }, ...kids);
     const block = (title, ...vals) => h("section", {}, h("h2", {}, title), ...vals);
 
@@ -610,10 +624,31 @@ td.n { font-variant-numeric: tabular-nums; }
       (r.prds || []).length ? h("span", { class: "from" }, `from PRD ${r.prds.join(", ")}`) : null);
   }
 
+  // One segment per increment, coloured by delivery status, in the PRD's order.
+  function incStrip(p) {
+    if (!p.increments.length || !(p.roots || []).length) return h("span", { class: "strip" });
+    return h("span", { class: "strip", "aria-label": "increments" }, ...p.increments.map((i) => {
+      const s2 = INC[i.status] || INC.unlinked;
+      return h("span", { class: s2.cls === "idle" ? "idle" : "", style: { "--c": s2.c }, title: `${i.id || "?"} ${i.name}: ${s2.label}` });
+    }));
+  }
+
+  // Where an increment is delivered: links to each phase, or why there are none.
+  function deliveredBy(i) {
+    if ((i.delivered_by || []).length) return i.delivered_by.flatMap((d, k) => [k ? ", " : "",
+      h("a", { href: href("root", d.root, d.phase) }, `${d.root} P${d.phase}`), ` (${st(d.status).label})`]);
+    if ((i.deferred_by || []).length) return `deferred in ${i.deferred_by.join(", ")} (decisions.md)`;
+    return i.status === "unlinked" ? "not recorded: no phase has a Delivers: line" : "no phase delivers it";
+  }
+
+  const incId = (i) => i.id ? (i.id_basis === "position" ? h("span", { title: "numbered by position: the PRD gives no I-n IDs" }, `${i.id}*`) : i.id) : "?";
+
   function increments(p) {
     return p.increments.length ? h("ol", { class: "increments" }, ...p.increments.map((i) => h("li", {},
-      h("span", { class: "size", title: "relative size" }, i.size || "–"), h("span", { class: "iname" }, i.name),
-      i.text ? h("div", { class: "muted", style: { "font-size": "12px", "margin-left": "34px" } }, i.text) : null)))
+      h("span", { class: "size", title: "relative size" }, i.size || "–"), h("span", { class: "iname" }, incId(i), " ", i.name),
+      " ", i.status ? incPill(i.status) : null,
+      i.text ? h("div", { class: "muted", style: { "font-size": "12px", "margin-left": "34px" } }, i.text) : null,
+      (p.roots || []).length ? h("div", { class: "muted", style: { "font-size": "12px", "margin-left": "34px" } }, "Delivery: ", deliveredBy(i)) : null)))
       : h("p", { class: "empty" }, "No increments listed.");
   }
 
@@ -652,7 +687,8 @@ td.n { font-variant-numeric: tabular-nums; }
           h("td", { class: "muted" }, x.source), h("td", {}, x.baseline), h("td", {}, x.target),
           h("td", { class: "muted", title: "nothing measures current values yet" }, "not measured"))))))
         : h("p", { class: "empty" }, "None listed."),
-      h("h3", { class: "section" }, `Increments (${p.increments.length})`),
+      h("h3", { class: "section" }, `Increments (${p.increments.length})`,
+        p.increments_linked && p.increments.length ? h("span", { class: "muted" }, ` · ${incProgress(p).delivered} of ${incProgress(p).total} delivered`) : null),
       h("div", { class: "card" }, increments(p)),
       p.planning_items.length ? [h("h3", { class: "section" }, `Parked for planning (${p.planning_items.length})`),
         h("div", { class: "card" }, h("ul", { class: "plain" }, ...p.planning_items.map((i) => h("li", {}, h("span", { class: "muted" }, `${i.id} `), i.item))))] : null,
@@ -705,7 +741,9 @@ td.n { font-variant-numeric: tabular-nums; }
         h("span", { class: "prog" }, total ? [meter(done, total), `${done}/${total}`] : h("span", { class: "muted" }, p.status_basis === "declared" ? "declared" : "—")),
         h("span", { class: "chev", "aria-hidden": "true" })),
       h("div", { class: "body" },
-        h("div", { class: "deps", title: p.depends_on_text || "" }, deps, " · ", h("span", { class: "mono" }, p.path)),
+        h("div", { class: "deps", title: p.depends_on_text || "" }, deps,
+          p.delivers == null ? null : ` · delivers ${p.delivers.length ? p.delivers.join(", ") : "no increment (enabling work)"}`,
+          " · ", h("span", { class: "mono" }, p.path)),
         p.epics.length ? h("div", { class: "epic-rows" }, ...p.epics.map((n) => epicWithTasks(c, n)))
           : (p.external_epics || []).length ? h("div", { class: "empty" }, "Tracked in another repository: ",
               ...p.external_epics.flatMap((ref, i) => [i ? ", " : "", ext(`https://github.com/${ref.replace("#", "/issues/")}`, ref)]))
@@ -727,7 +765,9 @@ td.n { font-variant-numeric: tabular-nums; }
         !p.tasks_total && !p.phases_total ? h("div", { class: "val muted" }, "Nothing tracked yet") : null),
       block("Source", r.source ? r.source.paths.length ? r.source.paths.map((x) => h("div", { class: "val mono" }, x)) : h("div", { class: "val" }, r.source.text) : null),
       prds.length ? block("PRD", prds.map((x) => h("div", { class: "val" }, h("a", { href: href("prd", x.slug) }, x.title || x.slug), " ", stagePill(x.stage)))) : null,
-      incs.length ? block("Increments", h("div", { class: "val" }, `${incs.length} in the PRD, not linked to phases`),
+      incs.length ? block("Increments", h("div", { class: "val" }, prds.some((x) => x.increments_linked)
+          ? [meter(incs.filter((i) => i.status === "delivered").length, incs.length, true, "increments delivered"), ` ${incs.filter((i) => i.status === "delivered").length} of ${incs.length} delivered`]
+          : `${incs.length} in the PRD, not linked to phases`),
         h("div", { class: "sizes" }, ...sizes.map(([z, n]) => h("span", {}, h("span", { class: "size" }, z), `× ${n}`)))) : null,
       block("Location",
         r.kind === "external" ? h("div", { class: "val" }, ext(r.url, r.repo)) : h("div", { class: "val mono" }, r.path),
@@ -760,12 +800,17 @@ td.n { font-variant-numeric: tabular-nums; }
         h("p", { class: "muted", style: { margin: 0 } }, "Increments come from a PRD's Increments section. A roadmap shows them when the ",
           h("code", {}, "Source:"), " line in its roadmap.md points into a PRD bundle",
           r.source ? [" (this one's source is ", h("span", { class: "mono" }, r.source.text.replace(/\.$/, "")), ")"] : null, "."))
-        : [h("p", { class: "tab-note" }, "From the PRD, in its order. Not linked to phases yet, so delivery isn't shown."),
-        ...prds.map((p) => h("div", {}, ...p.increments.map((i) => h("div", { class: "inc" },
-          h("span", { class: "num" }, String(i.number)),
-          h("span", { class: "name" }, i.name, i.size ? h("span", { class: "size", title: "relative size" }, i.size) : null),
+        : [...prds.map((p) => h("div", {},
+          h("p", { class: "tab-note" }, "From ", h("a", { href: href("prd", p.slug) }, p.title || p.slug), ", in its order. ",
+            p.increments_linked ? `${incProgress(p).delivered} of ${incProgress(p).total} delivered.`
+              : ["No phase says which increments it delivers, so delivery isn't shown. Add ", h("code", {}, "Delivers: I-n"), " (or ", h("code", {}, "Delivers: none"), ") to each phase file."],
+            p.increments.some((i) => i.id_basis === "position") ? " * The PRD gives no I-n IDs, so they are numbered by position." : null),
+          ...p.increments.map((i) => h("div", { class: "inc" },
+          h("span", { class: "num" }, incId(i)),
+          h("span", { class: "name" }, i.name, i.size ? h("span", { class: "size", title: "relative size" }, i.size) : null, i.status ? incPill(i.status) : null),
           h("dl", {}, h("dt", {}, "Contains"), h("dd", {}, i.contains || i.text || "—"),
-            i.unlocks ? [h("dt", {}, "Unlocks"), h("dd", {}, i.unlocks)] : null)))))],
+            i.unlocks ? [h("dt", {}, "Unlocks"), h("dd", {}, i.unlocks)] : null,
+            h("dt", {}, "Delivery"), h("dd", {}, deliveredBy(i)))))))],
       gaps: () => fs.length ? h("div", { style: { "padding-top": "4px" } }, ...findingList(fs)) : h("p", { class: "tab-note" }, "No gaps: plan files and tracker agree."),
     };
     const tabBar = h("div", { class: "tabs", role: "tablist" }, ...tabs.map(([k, label, n]) => h("button", {

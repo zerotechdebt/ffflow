@@ -27,7 +27,7 @@
 |---|---|---|---|---|
 
 ## 8. Increments
-<Ordered by dependency and risk. Each: name · size (S/M/L/XL) · what it contains · what it unlocks. No time.>
+<Ordered by dependency and risk; the list order is the order. One bullet each: `- **I-n Name (S/M/L/XL):** what it contains; unlocks what.` IDs are assigned once and never renumbered. No time.>
 
 ## 9. Risks
 <Risk · what reduces it.>

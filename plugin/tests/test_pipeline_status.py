@@ -475,6 +475,88 @@ class PrdTests(unittest.TestCase):
         _, _, codes = self.build({"docs/prds/refunds": bundle("refunds", "drafting")}, "docs/prds/refunds/refunds-prd.md")
         self.assertIn("prd-planned-before-converged", codes)
 
+    def test_increments_without_ids_are_numbered_by_position(self):
+        m, prds, _ = self.build({"docs/prds/refunds": bundle("refunds", "converged")})
+        incs = prds["refunds"]["increments"]
+        self.assertEqual([(i["id"], i["id_basis"]) for i in incs], [("I-1", "position"), ("I-2", "position")])
+        gap = next(f for f in m["findings"] if f["code"] == "prd-increment-ids-missing")
+        self.assertEqual(gap["severity"], "info")
+        self.assertEqual([i["status"] for i in incs], ["unplanned", "unplanned"])
+
+    def test_increment_ids_parse_in_every_form(self):
+        incs = pipeline.parse_increments(
+            "- **I-3 Decision API (M):** the rules as a service;\n  unlocks the agent screen.\n"
+            "- **I-1 Agent screen (S):** one form.\n- I-4 · Import · M · a CSV reader · unlocks bulk loads\n")
+        self.assertEqual([(i["number"], i["id"], i["id_basis"], i["name"], i["size"]) for i in incs],
+                         [(1, "I-3", "declared", "Decision API", "M"), (2, "I-1", "declared", "Agent screen", "S"),
+                          (3, "I-4", "declared", "Import", "M")])
+        self.assertEqual(incs[0]["unlocks"], "the agent screen")
+        mixed = pipeline.parse_increments("- **I-1 A (S):** a.\n- **B (S):** b.\n")
+        self.assertEqual([(i["id"], i["id_basis"]) for i in mixed], [("I-1", "declared"), (None, "missing")])
+
+    def test_delivers_field(self):
+        self.assertEqual(pipeline.parse_delivers("I-2, I-3 (the API half of I-3)"), ["I-2", "I-3"])
+        self.assertEqual(pipeline.parse_delivers("none (enabling work)"), [])
+        self.assertIsNone(pipeline.parse_delivers(None))
+        p = pipeline.parse_phase(1, "x", "# Phase 1: X\n**Delivers:**\n**Depends on:** I-9\n")
+        self.assertIsNone(p["delivers"])
+        p = pipeline.parse_phase(1, "x", "# Phase 1: X\n**Delivers:** I-2\n")
+        self.assertEqual(p["delivers"], ["I-2"])
+
+    def linked(self, status="ratified", delivers=True):
+        prd = PRD.replace("1. **Decision API (M):**", "- **I-1 Decision API (M):**").replace(
+            "2. **Agent screen (S):** one form.",
+            "- **I-2 Agent screen (S):** one form.\n- **I-3 Bulk refunds (L):** many at once.\n"
+            "- **I-4 Refund chat (S):** a bot.\n- **I-5 Audit log (M):** every decision kept.")
+        b = bundle("refunds", status)
+        b["files"]["refunds-prd.md"] = prd
+        snap = snapshot()
+        snap["prd_bundles"] = {"docs/prds/refunds": b}
+        files = snap["plan_roots"]["archive"]["files"]
+        files["roadmap.md"] = files["roadmap.md"].replace("docs/designs/archive.md", "docs/prds/refunds/refunds-prd.md")
+        if delivers:
+            for n, d in (("0", "none"), ("1", "I-1, I-3"), ("2", "I-2, I-3"), ("3", "I-9")):
+                files[f"phases/phase-{n}.md"] += f"**Delivers:** {d}\n"
+            files["decisions.md"] = "# Decisions\n\n✓ Refund chat\n   Chose: later.\n   **Defers:** I-4 (not this roadmap)\n"
+        m = pipeline.build(snap)
+        return m, m["prds"][0]
+
+    def test_increment_status_rolls_up_from_delivering_phases(self):
+        m, p = self.linked()
+        st = {i["id"]: i["status"] for i in p["increments"]}
+        # phase 1 is done (epic #10 closed); phase 2 has not started
+        self.assertEqual(st, {"I-1": "delivered", "I-2": "planned", "I-3": "in_progress", "I-4": "deferred", "I-5": "unplanned"})
+        self.assertEqual(p["increments"][2]["delivered_by"],
+                         [{"root": "archive", "phase": 1, "status": "done"}, {"root": "archive", "phase": 2, "status": "not_started"}])
+        self.assertEqual(p["increments"][3]["deferred_by"], ["archive"])
+        self.assertTrue(p["increments_linked"])
+        self.assertEqual((p["increments_progress"]["total"], p["increments_progress"]["delivered"],
+                          p["increments_progress"]["unplanned"]), (5, 1, 1))
+        root = next(r for r in m["roots"] if r["slug"] == "archive")
+        self.assertEqual([ph["delivers"] for ph in root["phases"]], [[], ["I-1", "I-3"], ["I-2", "I-3"], ["I-9"]])
+        bad = [f for f in m["findings"] if f["code"] == "delivers-unknown-increment"]
+        self.assertEqual(len(bad), 1)
+        self.assertIn("I-9", bad[0]["message"])
+        self.assertNotIn("prd-increment-ids-missing", [f["code"] for f in m["findings"]])
+
+    def test_unplanned_increment_of_converged_prd_is_a_plan_action(self):
+        m, _ = self.linked()
+        root = next(r for r in m["roots"] if r["slug"] == "archive")
+        act = next(a for a in root["next_actions"] if a["kind"] == "plan-increment")
+        self.assertEqual((act["lane"], act["increments"], act["prd"]), ("plan", ["I-5"], "refunds"))
+        self.assertIn('/fff:plan-roadmap extend roadmap archive with phases delivering I-5 "Audit log"', act["command"])
+        self.assertIn("docs/prds/refunds/refunds-prd.md", act["command"])
+        self.assertIn("plan-increment", [a["kind"] for a in m["next_actions"]])
+        m, _ = self.linked(status="drafting")
+        self.assertNotIn("plan-increment", [a["kind"] for a in m["next_actions"]])
+
+    def test_roadmap_without_delivers_leaves_increments_unlinked(self):
+        m, p = self.linked(delivers=False)
+        self.assertFalse(p["increments_linked"])
+        self.assertEqual({i["status"] for i in p["increments"]}, {"unlinked"})
+        self.assertIn("prd-increments-unlinked", [f["code"] for f in m["findings"]])
+        self.assertNotIn("plan-increment", [a["kind"] for a in m["next_actions"]])
+
     def test_branch_prds_need_an_open_pr_and_templates_are_skipped(self):
         bundles = {"docs/prds/draft": bundle("draft", "drafting", ["origin/prd/draft"]),
                    "docs/prds/stale": bundle("stale", "drafting", ["origin/old"]),

@@ -38,6 +38,9 @@ PR_BRANCH = re.compile(r"(?:^|/)(?:epic|issue)[-/]?(\d+)\b")
 PR_EPIC_BRANCH = re.compile(r"^epic/(\d+)$")  # integration-surface §4: the one promised epic link
 PR_CLOSES = re.compile(r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)")
 PR_TITLE_EPIC = re.compile(r"(?i)\bepic\s+#?(\d+)")
+INCREMENT_ID = re.compile(r"\bI-[1-9]\d*\b")
+# `Defers: I-4, I-5 (reason)` in a roadmap's decisions.md: increments the roadmap chose not to deliver.
+DEFERS_LINE = re.compile(r"(?im)^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?Defers:(?:\*\*)?[ \t]*(.+?)[ \t]*$")
 
 
 # ---------------------------------------------------------------- parsing (pure)
@@ -112,6 +115,13 @@ def _title(text: str) -> str | None:
     return re.sub(r"^(?:Plan|Roadmap):\s*", "", m.group(1))
 
 
+def parse_delivers(text: str | None) -> list[str] | None:
+    """`Delivers:` text -> PRD increment IDs in order; [] for `none` (enabling work); None when unstated."""
+    if text is None:
+        return None
+    return list(dict.fromkeys(INCREMENT_ID.findall(text)))
+
+
 def parse_phase(number: int, path: str, text: str) -> dict:
     heading = _title(text) or ""
     title = re.sub(rf"(?i)^phase\s+{number}\s*[:—–-]*\s*", "", heading) or None
@@ -129,6 +139,7 @@ def parse_phase(number: int, path: str, text: str) -> dict:
         "depends_on": depends,
         "depends_on_text": dep_text,
         "depends_on_issues": dep_issues,
+        "delivers": parse_delivers(_field(text, "Delivers")),
         "captured_epics": epics,
         "captured_tasks": tasks,
         "external_epics": external,
@@ -146,6 +157,7 @@ def parse_root(slug: str, files: dict[str, str]) -> dict:
             phases.append(parse_phase(int(m.group(1)), f"{ROADMAP_DIR}/{slug}/{rel}", text))
     phases.sort(key=lambda p: p["number"])
     epics, tasks, external = parse_captured(head)
+    defers = [i for m in DEFERS_LINE.finditer(files.get("decisions.md", "")) for i in INCREMENT_ID.findall(m.group(1))]
     return {
         "slug": slug,
         "kind": "roadmap" if head_name == "roadmap.md" else "plan" if head_name else "unknown",
@@ -153,6 +165,7 @@ def parse_root(slug: str, files: dict[str, str]) -> dict:
         "path": f"{ROADMAP_DIR}/{slug}/",
         "source": parse_source(head),
         "phases": phases,
+        "defers": list(dict.fromkeys(defers)),
         "captured_epics": epics,
         "captured_tasks": tasks,
         "external_epics": external,
@@ -260,24 +273,31 @@ def _split_unlocks(text: str) -> tuple[str, str | None]:
 
 
 def parse_increments(text: str) -> list[dict]:
-    """Numbered §8 entries -> [{number, name, size, text, contains, unlocks}].
+    """§8 entries -> [{number, id, id_basis, name, size, text, contains, unlocks}].
 
-    `number` is the entry's position in the PRD, for display only: increments have no stable IDs.
-    Continuation lines join their entry.
+    An entry is a numbered item, or a bullet at the start of a line; continuation lines join it.
+    `number` is the entry's position. `id` is its ppp increment ID (`I-n`, `id_basis: declared`);
+    a PRD written before IDs gets `I-<position>` (`id_basis: position`), the IDs ppp assigns when
+    it adopts them. In a PRD that declares some IDs, an entry without one has `id: null` (`missing`).
     """
     entries: list[str] = []
     for line in text.splitlines():
-        if re.match(r"^\s*\d+\.\s+", line):
-            entries.append(re.sub(r"^\s*\d+\.\s+", "", line).strip())
+        m = re.match(r"^(?:[ \t]*\d+\.|[-*])[ \t]+(.*)$", line)
+        if m:
+            entries.append(m.group(1).strip())
         elif entries and line.strip():
             entries[-1] += " " + line.strip()
     out = []
     for n, e in enumerate(entries, 1):
+        idm = re.match(r"^(\*\*)?[ \t]*(I-[1-9]\d*)(?![\w-])[ \t]*(?:[·:—–-](?!\*)[ \t]*)?", e)
+        inc_id = idm.group(2) if idm else None
+        if idm:
+            e = (idm.group(1) or "") + e[idm.end():]
         parts = [x.strip() for x in e.split("·")]
         if len(parts) >= 4 and re.fullmatch(r"XL|S|M|L", parts[1]):
             # Template form: name · size · what it contains · what it unlocks
             name, size, contains, unlocks = parts[0].strip("*: "), parts[1], parts[2], " · ".join(parts[3:])
-            out.append({"number": n, "name": name, "size": size, "text": f"{contains}; unlocks {unlocks}",
+            out.append({"number": n, "id": inc_id, "name": name, "size": size, "text": f"{contains}; unlocks {unlocks}",
                         "contains": contains, "unlocks": re.sub(r"(?i)^unlocks?\s+", "", unlocks).rstrip(".")})
             continue
         bold = re.match(r"\*\*(.+?)\*\*:?\s*(.*)", e)
@@ -286,12 +306,18 @@ def parse_increments(text: str) -> list[dict]:
         contains, unlocks = _split_unlocks(rest.strip())
         out.append({
             "number": n,
+            "id": inc_id,
             "name": re.sub(r"\s*\([^)]*\)\s*:?$", "", head).strip().rstrip(":"),
             "size": size.group(1) if size else None,
             "text": rest.strip(),
             "contains": contains,
             "unlocks": unlocks,
         })
+    declared = any(i["id"] for i in out)
+    for i in out:
+        i["id_basis"] = "declared" if i["id"] else "missing" if declared else "position"
+        if not declared:
+            i["id"] = f"I-{i['number']}"
     return out
 
 
@@ -335,6 +361,81 @@ def parse_prd(path: str, files: dict[str, str], findings: list) -> dict:
     }
 
 
+INCREMENT_STATES = ("delivered", "in_progress", "planned", "deferred", "unplanned", "unlinked")
+
+
+def link_increments(prds: list[dict], roots: dict[str, dict], findings: list) -> None:
+    """Join PRD increments to the phases whose `Delivers:` names them, and roll status up.
+
+    Per increment: `delivered_by` [{root, phase, status}], `deferred_by` [root slugs] and `status`:
+    delivered (every delivering phase done) · in_progress (one done or in progress) · planned
+    (phases, none started) · deferred (a citing roadmap's decisions.md says `Defers:`) · unplanned
+    (nothing delivers it) · unlinked (citing roadmaps record no `Delivers:` at all, so it can't be told).
+    """
+    by_slug = {p["slug"]: p for p in prds}
+    for root in roots.values():
+        mine = [by_slug[s] for s in root.get("prds", []) if s in by_slug]
+        known = {i["id"] for p in mine for i in p["increments"] if i["id"]}
+        for ph in root["phases"]:
+            for inc in ph.get("delivers") or []:
+                if inc not in known:
+                    why = (f"{', '.join(p['slug'] for p in mine)} has no {inc}" if mine
+                           else "the roadmap's Source: names no PRD")
+                    _finding(findings, "delivers-unknown-increment", "warn",
+                             {"type": "phase", "slug": root["slug"], "phase": ph["number"]},
+                             f"{ph['path']} says Delivers: {inc}, but {why}")
+    for p in prds:
+        cited = [roots[s] for s in p["roots"] if s in roots]
+        linked = any(ph.get("delivers") is not None for r in cited for ph in r["phases"])
+        p["increments_linked"] = linked
+        subject = {"type": "prd", "path": p["path"]}
+        if p["increments"] and p["increments"][0]["id_basis"] == "position":
+            _finding(findings, "prd-increment-ids-missing", "warn" if linked else "info", subject,
+                     f"PRD {p['slug']} gives its increments no I-n IDs; numbered by position (I-1…), "
+                     "which holds only while their order does not change")
+        elif any(i["id_basis"] == "missing" for i in p["increments"]):
+            _finding(findings, "prd-increment-ids-missing", "warn", subject,
+                     f"PRD {p['slug']} gives some increments no I-n ID; those can't be linked")
+        if cited and not linked and p["increments"]:
+            _finding(findings, "prd-increments-unlinked", "info", subject,
+                     f"{', '.join(r['slug'] for r in cited)} cites PRD {p['slug']} but no phase says which "
+                     "increments it delivers (add Delivers: I-n, or Delivers: none, to each phase file)")
+        for i in p["increments"]:
+            i["delivered_by"] = [{"root": r["slug"], "phase": ph["number"], "status": ph["status"]}
+                                 for r in cited for ph in r["phases"] if i["id"] and i["id"] in (ph.get("delivers") or [])]
+            i["deferred_by"] = [r["slug"] for r in cited if i["id"] and i["id"] in r.get("defers", [])]
+            sts = [d["status"] for d in i["delivered_by"]]
+            if cited and not linked:
+                i["status"] = "unlinked"
+            elif sts:
+                i["status"] = ("delivered" if all(s == "done" for s in sts)
+                               else "in_progress" if any(s in ("done", "in_progress") for s in sts) else "planned")
+            else:
+                i["status"] = "deferred" if i["deferred_by"] else "unplanned"
+        p["increments_progress"] = {"total": len(p["increments"]),
+                                    **{k: sum(1 for i in p["increments"] if i["status"] == k) for k in INCREMENT_STATES}}
+
+
+def increment_actions(root: dict, prds: list[dict]) -> list[dict]:
+    """Plan-lane actions for a converged PRD's unplanned increments, on the first roadmap citing it."""
+    acts = []
+    for p in prds:
+        if not p["roots"] or p["roots"][0] != root["slug"] or p["state"]["status"] not in ("converged", "ratified"):
+            continue
+        todo = [i for i in p["increments"] if i["status"] == "unplanned"]
+        if not todo:
+            continue
+        ids = ", ".join(i["id"] for i in todo)
+        names = "; ".join(f'{i["id"]} "{i["name"]}"' for i in todo)
+        acts.append(_action("plan", "plan-increment", f"Plan {ids} from PRD {p['slug']}",
+                            f"no phase delivers {'them' if len(todo) > 1 else 'it'} and no decision defers "
+                            f"{'them' if len(todo) > 1 else 'it'}",
+                            command=f"/fff:plan-roadmap extend roadmap {root['slug']} with phases delivering {names} "
+                                    f"({p['prd_file'] or p['path']})",
+                            prd=p["slug"], increments=[i["id"] for i in todo]))
+    return acts
+
+
 def _cites(path: str, source: dict | None) -> bool:
     if not source:
         return False
@@ -348,24 +449,28 @@ LANES = ("build", "plan", "data", "blocked")
 PLAN_HANDOFF = {"design-slice": "/fff:plan-chat", "plan-chat": "/fff:plan-chat", "characterize": "/fff:characterize",
                 "cleanup": "/fff:audit --plan", "roadmap": "/fff:plan-roadmap --phase {n}"}
 # Across roots, the most urgent first: unblock review, finish what's started, start, then plan.
-ACTION_ORDER = ("review-pr", "finish-epic", "start-epic", "plan-phase", "plan-roadmap")
+ACTION_ORDER = ("review-pr", "finish-epic", "start-epic", "plan-phase", "plan-increment", "plan-roadmap")
 
 
 def _action(lane, kind, title, reason, command=None, **ref):
     return {"lane": lane, "kind": kind, "title": title, "reason": reason, "command": command, **ref}
 
 
-def next_actions(root: dict, epics: dict[int, dict], findings: list[dict]) -> list[dict]:
+def next_actions(root: dict, epics: dict[int, dict], findings: list[dict], prds: list[dict] | None = None) -> list[dict]:
     """What to do next on one root, in two lanes that run side by side.
 
     build: review an open PR, finish an epic in progress, start a captured epic whose phase is unblocked.
     plan:  the next phase with no epic, once every phase it depends on is at least planned. Planning
-           runs ahead of building: dependencies gate starting the build, not planning.
+           runs ahead of building: dependencies gate starting the build, not planning. Also a converged
+           PRD's increments that no phase delivers (on the first roadmap citing it, even when it is done).
     data:  warnings on this root's trail. blocked: when neither lane has anything, what's in the way.
     Suggestions only; the executor decides what actually starts.
     """
-    if root["kind"] == "external" or root["status"] == "done":
+    if root["kind"] == "external":
         return []
+    unplanned = increment_actions(root, prds or [])
+    if root["status"] == "done":
+        return unplanned
     acts: list[dict] = []
     phases = {p["number"]: p for p in root["phases"]}
     mine = [(n, p) for p in root["phases"] for n in p["epics"]] + [(n, None) for n in root["epics"]]
@@ -406,6 +511,7 @@ def next_actions(root: dict, epics: dict[int, dict], findings: list[dict]) -> li
             acts.append(_action("plan", "plan-phase", f"Plan phase {p['number']}: {name}", reason, command=command,
                                 phase=p["number"], path=p["path"], phase_kind=p.get("kind"), buildable=ready))
         break  # plan one phase ahead at a time
+    acts += unplanned
 
     gaps = [f for f in findings if f["severity"] == "warn" and f["subject"].get("slug") == root["slug"]]
     if gaps:
@@ -720,9 +826,10 @@ def build(snap: dict) -> dict:
     # Same reading order as roots: delivered first, the earliest-stage PRDs last.
     prd_rank = ("delivered", "delivering", "planned", "ratified", "converged", "drafting", "unknown")
     prds.sort(key=lambda p: (prd_rank.index(p["stage"]), p["slug"]))
+    link_increments(prds, roots, findings)
 
     for r in roots.values():
-        r["next_actions"] = next_actions(r, epics, findings)
+        r["next_actions"] = next_actions(r, epics, findings, prds)
     product = [_action("plan", "plan-roadmap", f"Plan a roadmap from PRD {p['slug']}",
                        f"the PRD is {p['state']['status']} and no roadmap cites it", command="/fff:plan-roadmap",
                        prd=p["slug"], path=p["prd_file"]) for p in prds if p["ready_for_planning"]]
@@ -805,6 +912,12 @@ def render_text(m: dict) -> str:
             rnd = f"round {st['round']}/{st['round_cap']}, next {st['next']}" if st.get("round") else ""
             feeds = f" → {', '.join(p['roots'])}" if p["roots"] else (" · ready for planning" if p["ready_for_planning"] else "")
             out.append(f"  {p['slug']:<28} {p['stage']:<10} {rnd}{feeds}")
+            if p["increments"]:
+                prog = p["increments_progress"]
+                head = (f"{prog['delivered']}/{prog['total']} delivered" if p["increments_linked"] or not p["roots"]
+                        else f"{prog['total']}, not linked to phases")
+                each = " · ".join(f"{i['id'] or '?'} {i['status'].replace('_', ' ')}" for i in p["increments"])
+                out.append(f"    increments {head}: {each}")
         out.append("")
 
     for r in m["roots"]:
@@ -818,7 +931,8 @@ def render_text(m: dict) -> str:
         for p in r["phases"]:
             nxt = "  ⏭ next" if p["next"] else ""
             basis = " (declared)" if p["status_basis"] == "declared" else ""
-            out.append(f"  phase {p['number']} {(p['title'] or '')[:44]:<44} {MARK[p['status']]} {p['status']}{basis}{nxt}")
+            dl = f"  delivers {', '.join(p['delivers']) or 'none'}" if p.get("delivers") is not None else ""
+            out.append(f"  phase {p['number']} {(p['title'] or '')[:44]:<44} {MARK[p['status']]} {p['status']}{basis}{dl}{nxt}")
             for n in p["epics"]:
                 out.append(epic_line(n, "      "))
         for n in r["epics"]:
@@ -904,7 +1018,7 @@ def _roots_in(files: list[str]) -> dict[str, list[str]]:
         if not name.startswith(ROADMAP_DIR + "/"):
             continue
         slug, _, rest = name[len(ROADMAP_DIR) + 1:].partition("/")
-        if rest in ("roadmap.md", "plan.md") or PHASE_FILE.match(rest):
+        if rest in ("roadmap.md", "plan.md", "decisions.md") or PHASE_FILE.match(rest):
             found.setdefault(slug, []).append(rest)
     return {s: fs for s, fs in found.items() if "roadmap.md" in fs or "plan.md" in fs}
 

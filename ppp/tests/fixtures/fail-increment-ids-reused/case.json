@@ -1,0 +1,15 @@
+{
+  "target": ".",
+  "args": [
+    "--prev",
+    "prev.md",
+    "--memo",
+    "memo.md"
+  ],
+  "exit": 1,
+  "fails": [
+    "INCREMENT-IDS-REUSED"
+  ],
+  "warns": [],
+  "fail_counts": {}
+}

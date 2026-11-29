@@ -25,7 +25,7 @@ You don't use this for:
 
 ## Inputs
 
-- **A vision**: file path (`project.md`, `README.md`, `VISION.md`), free-form description, or "what we want next" prompt.
+- **A vision**: file path (`project.md`, `README.md`, `VISION.md`), free-form description, or "what we want next" prompt. May be a ppp PRD (`<slug>-prd.md`, or legacy `prd.md`, in a folder holding `medium.md` and `state.json`): see **PRD source** below.
 - Optional `--phase <N>` to recurse on a specific phase from an existing roadmap.
 - Optional `--vision-doc <path>` to point at a specific file when there's ambiguity.
 - `.ffflow/config.yaml` — read for level, stack, capture backend.
@@ -63,6 +63,7 @@ Plans live in `/tmp/ffflow-plans/<project-hash>/<slug>/` per the standard conven
 5. Write a skeleton `roadmap.md` with the section headings and the status header recorded at the top. The status header is composed from `.ffflow/config.yaml`:
    - **Single-stack project**: `Level: <L>, Stack: <stack>`.
    - **Polyglot project**: `Level: <L> (<subproject>: <override>, ...)` for any subproject that has a `level_override` differing from the project-level `level`. Example: `Level: L3 (Rust subproject overridden to L2)`. Compose from config — don't ask the user to write it manually.
+   - Then `Source: <vision path>` (repo-relative), or `Source: prompt` for free-form input. A roadmap planned from a PRD is linked to it by this line.
 6. Write `metadata.json` with `phase: roadmap-incomplete`.
 
 ### 1. Survey
@@ -76,6 +77,18 @@ Internal-only. Determine the project's starting state:
 - What does the vision actually ask for? Read the vision doc carefully; identify the major capabilities described.
 
 Report once to the user: "Greenfield project; vision asks for X, Y, Z. Surveying gave me <summary>. Ready to propose phases?"
+
+### PRD source
+
+Applies only when the vision is a ppp PRD. Otherwise skip it: `Delivers:` is optional and its checks don't run.
+
+1. Read `state.json`. If `status` is not `converged` or `ratified`, say so and ask whether to plan anyway.
+2. Read §8 Increments. Each has an ID (`- **I-2 Agent screen (S):** …`). A PRD written before IDs has none: number them `I-1, I-2, …` in list order, tell the user, and suggest the product seat adopt those IDs in a ppp turn, so the links hold if the order changes.
+3. Increments are the product's units of value; phases are the build order. They need not match: an enabling phase delivers none, a phase may deliver several, and a large increment may span phases.
+4. Every phase records **Delivers:** the increment IDs it completes or contributes to (`I-2, I-3`), or `none` for enabling work.
+5. Every increment is delivered by at least one phase, or deferred by a resolved decision in `decisions.md` carrying a `**Defers:** I-4 (<reason>)` line. Never change the PRD: deferral is a roadmap decision, recorded here.
+
+An increment counts as delivered when every phase that delivers it is done. `/fff:pipeline-status` shows each one's status.
 
 ### 2. Propose shape
 
@@ -112,6 +125,7 @@ Per-phase content:
 **Out of scope:** discount logic (Phase 4), tax (Phase 5), persistence (Phase 3).
 **Success:** a user can request a base price for a configured product via the CLI; spec entry in `docs/specs/pricing.md` covers the happy path.
 **Depends on:** Phase 1.
+**Delivers:** I-1.            # PRD source only: increment IDs, or none
 **Estimated tasks:** ~4 (one per spec scenario + one for the CLI wiring).
 ```
 
@@ -154,6 +168,7 @@ For each phase, write `<plan-dir>/phases/phase-N.md`:
 **Kind:** <design-slice | characterize | cleanup | roadmap>
 **Status:** not-started
 **Roadmap:** <plan-dir>/roadmap.md
+**Delivers:** <I-n, … | none>    # PRD source only
 
 <copied from the roadmap entry — scope, out-of-scope, success, dependencies, estimated tasks>
 
@@ -189,11 +204,19 @@ Roadmap is sealed when:
    ```
    Return to step 3.
 
-2. **Scan each `phases/phase-N.md` for required fields** (`Kind:`, `Scope:`, `Success:`, `Depends on:`). If any phase is missing a field, refuse to seal and list which.
+2. **Scan each `phases/phase-N.md` for required fields** (`Kind:`, `Scope:`, `Success:`, `Depends on:`, and `Delivers:` when the source is a PRD). If any phase is missing a field, refuse to seal and list which.
 
-3. **Confirm with the user** one last time: "Ready to seal?" — only after both scans pass.
+3. **PRD source only: check increment coverage.** Every PRD increment ID appears in some phase's `Delivers:` or a `Defers:` line in `decisions.md`, and every ID a phase names exists in the PRD. Otherwise refuse to seal:
+   ```
+   Cannot seal: increments not covered:
+     I-4 Refund chat: no phase delivers it, no decision defers it
+     phase-3 Delivers: I-9, which the PRD doesn't have
+   ```
+   Go back to "Propose shape" (add or change a phase) or "Walk decisions" (record a deferral).
 
-Only after all three checks pass, update `metadata.json`:
+4. **Confirm with the user** one last time: "Ready to seal?" — only after the scans pass.
+
+Only after all of these pass, update `metadata.json`:
 ```json
 {
   "phase": "roadmap-complete",
@@ -256,7 +279,7 @@ This contract matters because the file is committed to `docs/roadmap/<slug>/phas
 
 Re-running `/plan-roadmap` against an existing slug:
 1. Read `metadata.json`.
-2. If `roadmap-complete`: ask "this roadmap is sealed; do you want to (a) view status, (b) extend with new phases, (c) start a new roadmap?"
+2. If `roadmap-complete`: ask "this roadmap is sealed; do you want to (a) view status, (b) extend with new phases, (c) start a new roadmap?" When asked to extend it with phases delivering named increments (`/fff:pipeline-next` suggests this for unplanned ones), go to (b): propose the phases, then re-run the seal checks.
 3. If `roadmap-incomplete`: read `roadmap.md` and `decisions.md`; pick up at the latest unresolved decision or unfinished phase block.
 
 ## Progress tracking
@@ -342,7 +365,8 @@ cd ~/existing-app
 ## Quality checks before sealing
 
 - [ ] Vision summary recorded in `roadmap.md`, confirmed by user.
-- [ ] Each phase has `Kind:`, `Scope:`, `Out of scope:`, `Success:`, `Depends on:`, `Estimated tasks:`.
+- [ ] Each phase has `Kind:`, `Scope:`, `Out of scope:`, `Success:`, `Depends on:`, `Estimated tasks:`, and `Delivers:` when the source is a PRD.
+- [ ] PRD source: every increment is delivered by a phase or deferred in `decisions.md`.
 - [ ] `decisions.md` has zero open `?` markers (including deferred).
 - [ ] Each phase passes the independent-shippability check.
 - [ ] Phase placeholders written to `<plan-dir>/phases/phase-N.md`.

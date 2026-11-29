@@ -1,0 +1,12 @@
+{
+  "target": ".",
+  "args": [],
+  "exit": 1,
+  "fails": [
+    "INCREMENT-IDS"
+  ],
+  "warns": [],
+  "fail_counts": {
+    "INCREMENT-IDS": 3
+  }
+}
