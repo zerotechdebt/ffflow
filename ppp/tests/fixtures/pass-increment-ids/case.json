@@ -1,0 +1,18 @@
+{
+  "target": ".",
+  "args": [],
+  "exit": 0,
+  "fails": [],
+  "warns": [],
+  "fail_counts": {},
+  "metrics": {
+    "increments": {
+      "count": 3,
+      "ids": [
+        "I-1",
+        "I-2",
+        "I-3"
+      ]
+    }
+  }
+}

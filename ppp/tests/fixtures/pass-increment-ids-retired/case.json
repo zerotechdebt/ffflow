@@ -1,0 +1,23 @@
+{
+  "target": ".",
+  "args": [
+    "--prev",
+    "prev.md",
+    "--memo",
+    "memo.md"
+  ],
+  "exit": 0,
+  "fails": [],
+  "warns": [],
+  "fail_counts": {},
+  "metrics": {
+    "increments": {
+      "count": 3,
+      "ids": [
+        "I-1",
+        "I-4",
+        "I-3"
+      ]
+    }
+  }
+}

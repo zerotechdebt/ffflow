@@ -1,6 +1,6 @@
 ---
 name: prd-check
-description: Run the mechanical rules of the PPP process on a PRD bundle — fixed headings, size and growth, person names, effort/schedule time units, sizes, history in the PRD, key-decision count, question-table form and resolution pointers, removed questions, agreement turns, facilitator findings, cleared provisional values, provisional values at ratification, evidence links, parking-lot kinds, and split signals. A turn lands only when this passes.
+description: Run the mechanical rules of the PPP process on a PRD bundle — fixed headings, size and growth, person names, effort/schedule time units, sizes, history in the PRD, key-decision count, question-table form and resolution pointers, removed questions, increment IDs, agreement turns, facilitator findings, cleared provisional values, provisional values at ratification, evidence links, parking-lot kinds, and split signals. A turn lands only when this passes.
 ---
 
 # prd-check
@@ -39,6 +39,8 @@ python3 "${CLAUDE_PLUGIN_ROOT}/skills/prd-check/check.py" <bundle-dir | prd-file
 | DECISIONS | more key decisions than the limit (3) | the rest belong in requirements, or a split |
 | QUESTIONS | a row is malformed or has empty question text, `?` doesn't match status, deferred lacks owner/trigger, closed lacks resolution; an answered resolution has no `R-n` / `§n` pointer, points to an R-id or section not in the PRD, or exceeds 15 words | convergence is mechanical; each answer lives once, in the PRD |
 | QUESTIONS-REMOVED | `--prev` and a `Q-n` in the previous version is missing now | closed rows stay; IDs are never reused |
+| INCREMENT-IDS | an Increments entry has a malformed ID (`I-01`, `I2`), an ID used twice, or no ID while another entry has one | one stable handle per increment; a PRD with no IDs at all passes with a note |
+| INCREMENT-IDS-REUSED | `--prev`, and an ID new in this version is not above the highest ID in `--prev` | IDs are never renumbered; a removed increment's ID is retired |
 | AGREE | `--agree` and the PRD differs from `--prev` beyond trailing whitespace and line endings | agreement is a no-edit turn; any change is a normal turn |
 | OPEN-QUESTIONS | `--agree` or `--ratify`, and any question still open | converging needs none open |
 | FINDINGS | `--summary` and a facilitator finding owned by `--seat` isn't mentioned by its `F-n` in the memo | every finding gets accepted or rejected |
@@ -67,13 +69,13 @@ Limits are ceilings, not targets.
 
 ## Reports
 
-Words and growth, key-decision count, questions by status (open / answered / deferred / dropped), provisional count (both tag forms), XL increments.
+Words and growth, key-decision count, questions by status (open / answered / deferred / dropped), provisional count (both tag forms), XL increments, increment count and IDs (a note when the PRD has none).
 
 `--json` prints:
 ```
 {"result": "PASS|FAIL", "prd": "<path>", "words": n, "growth": {"before": n, "after": n} | null,
  "key_decisions": n, "questions": {"open": n, "answered": n, "deferred": n, "dropped": n},
- "provisional": n, "xl_increments": n,
+ "provisional": n, "xl_increments": n, "increments": {"count": n, "ids": ["I-1", ...]},
  "fails": [{"code", "file", "line", "message"}], "warns": [...]}
 ```
 On an input error it prints `{"result": "ERROR", "message": "..."}` and exits 2.
