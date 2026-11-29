@@ -1,10 +1,26 @@
 import { defineConfig } from 'vitest/config'
 import quickpickle from 'quickpickle'
 
+// Two projects, selected by name: `unit` (just test / coverage) and `spec`
+// (just spec-test / spec-coverage). Keeping them apart lets each carry its own threshold.
 export default defineConfig({
-  plugins: [quickpickle()],
   test: {
-    include: ['tests/**/*.test.ts', 'specs/**/*.feature'],
+    projects: [
+      {
+        test: {
+          name: 'unit',
+          include: ['tests/**/*.test.ts'],
+          environment: 'node',
+        },
+      },
+      {
+        plugins: [quickpickle()],
+        test: {
+          name: 'spec',
+          include: ['specs/**/*.feature'],
+        },
+      },
+    ],
     coverage: { provider: 'v8', thresholds: { lines: 95 } },
   },
 })

@@ -29,7 +29,7 @@ Only runs at L3. At lower levels, this skill no-ops (returns `not_applicable`).
 Per `rid-traceability`:
 
 - **S1**: Every scenario has an `@RID-*` tag.
-- **S2**: All RIDs are unique across the project.
+- **S2**: All RIDs are unique across the project: every file kind where an `@RID` tag is legal (`.feature` and test sources), not only `.feature`. specdrive covers the `.feature` side; §2a covers the rest.
 - **S3**: Every RID matches `@RID-{CONTEXT}-{NAME}-{NNN}` format.
 - **S4**: Every CONTEXT matches the scenario's directory under `specs/`.
 - **S5**: Every step has a step definition (no unbound scenarios).
@@ -74,6 +74,20 @@ If `specdrive` can't run (Node/npm missing, or specdrive not resolvable), return
 }
 ```
 
+### 2a. Widen S2 to test sources
+
+specdrive reads `.feature` files and JUnit XML. A RID tagged in two test files, or in a test file and a scenario, can pass it. After specdrive, scan every legal file kind for duplicate RID tokens:
+
+```bash
+git ls-files -- '*.feature' '*.test.ts' '*.test.tsx' '*.spec.ts' '*.spec.tsx' '*.contract.ts' \
+    'test_*.py' '*_test.py' '*Test.java' '*.rs' \
+  | xargs grep -HnoE '@RID-[A-Z][A-Z-]*-[0-9]{3}[a-z]*' \
+  | awk -F: '{print $3"\t"$1":"$2}' | sort \
+  | awk -F'\t' '{n[$1]++; loc[$1]=loc[$1]" "$2} END {for (r in n) if (n[r]>1) print r":"loc[r]}'
+```
+
+Each output line is a RID and every place it is tagged. Report each as S2. Sub-RIDs (`-001b`) are distinct tokens, so they never collide with their parent. Extend the file list to the stack's test naming if it differs, and drop `.rs` matches outside test modules if a project uses `@RID` text in non-test Rust code.
+
 ### 3. Translate
 
 `specdrive`'s JSON output uses its own schema. Translate each finding into the unified format:
@@ -81,8 +95,8 @@ If `specdrive` can't run (Node/npm missing, or specdrive not resolvable), return
 | specdrive code | Severity | Description template |
 |---|---|---|
 | S1 (missing RID) | high | "Scenario '<name>' in <file> has no @RID tag." |
-| S2 (duplicate RID) | high | "@RID-X appears in both <file1> and <file2>." |
-| S3 (bad format) | medium | "RID '<value>' does not match @RID-{CONTEXT}-{NAME}-{NNN}." |
+| S2 (duplicate RID) | high | "@RID-X is tagged in both <file1> and <file2>." (either file may be a `.feature` or a test source) |
+| S3 (bad format) | medium | "RID '<value>' does not match @RID-{CONTEXT}-{NAME}-{NNN}[suffix]." |
 | S4 (context mismatch) | medium | "RID '<value>' context does not match directory <dir>." |
 | S5 (unbound scenario) | high | "Scenario '<name>' has no step definition for step '<step>'." |
 | S6 (orphaned stepdef) | low | "Step definition '<pattern>' in <file> matches no scenario." |
@@ -119,14 +133,14 @@ Return findings to the `audit` coordinator. The coordinator emits the unified re
 
 ## CI integration
 
-`ci-gates` workflow includes (at L3):
+`ci-gates` runs specdrive directly through the justfile (at L3), since there is no headless way to run this skill in CI yet:
 
 ```yaml
-- name: RID audit
-  run: pnpm dlx claude-code --ci /audit --type rid --ci > audit-rid.json
+- name: RID audit (specdrive)
+  run: just spec-audit
 ```
 
-Non-zero specdrive exit → non-zero `audit` exit → PR check fails.
+Non-zero specdrive exit → PR check fails. The widened S2 scan (§2a) is part of this skill, not of specdrive, so it runs when `/fff:audit --type rid` runs, locally.
 
 ## Incremental mode
 

@@ -1,0 +1,9 @@
+// Setup for the `browser` project (component unit tests), React lane.
+// Vitest runs without globals, so Testing Library cannot register its own cleanup
+// and jest-dom's matchers (toBeInTheDocument, toHaveAttribute, ...) are not on `expect`.
+import '@testing-library/jest-dom/vitest'
+import { cleanup } from '@testing-library/react'
+import { afterEach } from 'vitest'
+
+// Unmount after every test, or renders pile up and queries find multiple elements.
+afterEach(cleanup)

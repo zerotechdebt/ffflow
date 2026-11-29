@@ -12,7 +12,9 @@ all RECIPE:
 # Aliases for common recipes
 test:    (all "test")
 lint:    (all "lint")
+lint-check: (all "lint-check")
 format:  (all "format")
+format-check: (all "format-check")
 coverage:(all "coverage")
 typecheck:(all "typecheck")
 

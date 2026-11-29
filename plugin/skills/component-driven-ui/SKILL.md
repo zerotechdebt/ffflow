@@ -72,7 +72,7 @@ When adding a feature that has a UI:
 1. **Decompose.** Break the feature's surface into atoms → molecules → organisms → layout. Identify what already exists in the design language and what's new.
 2. **Build each new component in isolation.** Presentational only. Props + events. No data source.
 3. **Story it.** Write stories for every reasonable state (above). This is the visual design step — you're designing the component's whole state space, on the Storybook canvas, with no backend in sight.
-4. **Test it.** Interaction tests (Storybook test-runner) + fast component unit tests. Green.
+4. **Test it.** Interaction tests (story `play()` functions, run by `@storybook/addon-vitest`) + fast component unit tests. Green.
 5. **Assemble upward.** Compose proven components into the molecule/organism/layout above. Story + test *that* assembly — including the fully-assembled page, still fed by story args, not real data.
 6. **THEN integrate.** Only now write the container: fetch/store/use-case wiring that feeds the proven page real data, and touch the app's own TS files.
 

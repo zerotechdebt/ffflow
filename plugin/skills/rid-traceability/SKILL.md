@@ -11,8 +11,6 @@ Reference rulebook (L3). Loaded as context by `work-issue`, `/audit --type rid`,
 
 A Requirement ID is a tag on a scenario. It is the anchor point for all traceability in FFFlow. At L3, every scenario gets one. No exceptions.
 
-A Requirement ID is a tag on a scenario. It is the anchor point for all traceability in FFFlow. Every scenario gets one. No exceptions.
-
 ## Format
 
 ```
@@ -23,6 +21,9 @@ A Requirement ID is a tag on a scenario. It is the anchor point for all traceabi
 - **CONTEXT** — Bounded context. Upper-case letters and hyphens. Matches the first directory segment under `specs/`.
 - **NAME** — Descriptive label. Upper-case letters and hyphens.
 - **NNN** — Three-digit zero-padded sequence number.
+- **Sub-RID suffix (optional)** — one or more lowercase letters after NNN (`@RID-AUTH-LOGIN-001b`). See "Sub-RIDs" below.
+
+Pattern: `@RID-[A-Z][A-Z-]*-[0-9]{3}[a-z]*`
 
 Examples:
 
@@ -37,7 +38,7 @@ Examples:
 RIDs follow four rules. Break one and the audit fails.
 
 1. **Every scenario has an RID.** No untagged scenarios pass audit.
-2. **RIDs are unique.** No two scenarios share the same RID across the entire project.
+2. **RIDs are unique.** No RID is tagged in two places anywhere in the project. "Anywhere" means every file kind where an `@RID` tag is legal (next section), not only `.feature` files. The same RID tagged on a scenario and in a `.test.ts` is a collision, not a link.
 3. **RIDs are immutable.** Once assigned, an RID never changes meaning. If the requirement changes, create a new RID.
 4. **RIDs are never reused.** Delete `@RID-AUTH-LOGIN-002` and 002 is retired permanently.
 
@@ -58,9 +59,22 @@ Feature: Password validation         # No RID here
 
 Features and rules are organizational. Scenarios are the testable units. RIDs tag testable units.
 
+### Test files carry RIDs too
+
+Gherkin scenarios are where RIDs are *required* (rule 1). They are not the only place an `@RID` tag is *legal*. A test that asserts directly against a spec requirement may carry one in a comment or test name: a unit test, a property test, or a contract test (`.test.ts`, `.spec.ts`, `.contract.ts`, `test_*.py`, `*Test.java`, a Rust `#[test]`).
+
+The uniqueness rule spans all of them. Each RID is tagged in exactly one place:
+
+- A scenario's RID reaches its step definitions and JUnit XML through the runner (see "The Traceability Chain"). Don't re-tag the test that implements the scenario.
+- A test that pins its own requirement takes its own RID, or a sub-RID of the scenario's.
+
+### Sub-RIDs
+
+When one requirement is exercised by several distinct test cases that each need an anchor, give each a sub-RID: the parent RID plus a lowercase letter (`@RID-AUTH-LOGIN-001b`, `@RID-AUTH-LOGIN-001c`). Each sub-RID is its own token: unique, immutable, never reused. The parent and its sub-RIDs are related, not duplicates. The audit's pattern accepts the suffix.
+
 ## Assignment
 
-RIDs are assigned when a scenario is written. Pick the next available number for a given CONTEXT-NAME pair by scanning existing `@RID-*` tags. (If your `specdrive` distribution provides a helper for this, use it; otherwise scan manually — the audit catches collisions either way.)
+RIDs are assigned when a scenario or RID-anchored test is written. Pick the next available number for a given CONTEXT-NAME pair by scanning existing `@RID-*` tags in **every** file kind above, not only `specs/`. (If your `specdrive` distribution provides a helper for this, use it; otherwise scan manually — the audit catches collisions either way.)
 
 ## Deprecation
 
@@ -94,5 +108,7 @@ No RID, no traceability. No traceability, no proof the code does what the spec s
 - Every CONTEXT matches its directory under `specs/`.
 - No RID appears more than once.
 - Deprecated RIDs warn but do not fail.
+
+specdrive reads the `.feature` corpus and JUnit XML. The uniqueness check must also cover test sources that carry `@RID` tags, so `/audit --type rid` runs a project-wide scan for duplicates across every legal file kind after specdrive (S2 in that cartridge). A project with its own RID script scans the same set: `.feature` plus every test file kind it uses.
 
 Run it in CI. A single violation fails the build.

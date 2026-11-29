@@ -1,0 +1,9 @@
+// Setup for the `browser` project (component unit tests), Web Components lane.
+// Registers jest-dom's matchers on Vitest's `expect` and clears mounted elements
+// between tests, so one test's components never leak into the next.
+import '@testing-library/jest-dom/vitest'
+import { afterEach } from 'vitest'
+
+afterEach(() => {
+  document.body.replaceChildren()
+})
