@@ -47,7 +47,7 @@ auditors:
 - **Exit codes:** `0` fresh, or no `audit.yaml`; `1` stale docs, listed one per line (`STALE <file>: <reason>`); `2` couldn't run (unparseable `audit.yaml`, not a git repo). `--json` prints `{status, docs[], unregistered[]}`. Unregistered CLAUDE.md files are listed as notes and never fail: first registration needs a read.
 - **Enabled when:** the recipe exists and the script is vendored at `.ffflow/bin/doc_staleness.py`.
 
-**Vendoring.** The plugin's install path isn't stable, so a project's recipe never calls into it. `stack-init` copies the script to `.ffflow/bin/doc_staleness.py` and commits it. Re-copy after upgrading the plugin. Until `stack-init` does this, copy it by hand from `${CLAUDE_PLUGIN_ROOT}/skills/audit/scripts/doc_staleness.py`.
+**Vendoring.** The plugin's install path isn't stable, so a project's recipe never calls into it. `stack-init` (§4d) copies the script to `.ffflow/bin/doc_staleness.py` for the project to commit, and `stack-assess` flags a missing or stale copy. Re-run `stack-init` after upgrading the plugin.
 
 ```just
 # Fail if a registered CLAUDE.md's scope drifted past 5 commits or 30 days since its stamp

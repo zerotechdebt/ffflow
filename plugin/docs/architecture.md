@@ -157,7 +157,7 @@ So `init-ffflow` stamps a **managed beliefs block** into the project's root CLAU
 Three properties make this work:
 
 - **Machine-owned, idempotent region.** `upgrade-ffflow` rewrites what is between the markers and never touches a byte outside them. The rest of the root CLAUDE.md belongs entirely to the humans and to `/audit --type claude-md`.
-- **Versioned.** The marker carries the FFFlow version that wrote it, so drift between a repo's stated beliefs and the current methodology is detectable by string comparison, not inference.
+- **Versioned.** The marker carries the FFFlow version whose canonical text it holds (the release that last changed the block, not every release), so drift between a repo's stated beliefs and the current methodology is detectable by string comparison, not inference.
 - **Named enforcement.** Every belief names the skill that enforces it. A belief with no enforcer is a slogan; a belief with an enforcer is a contract the session can act on.
 
 The block states the non-negotiables only — the rules a session must not have to discover. It is deliberately short. A beliefs block that grows into a second architecture document defeats its own purpose, because it stops being read.
@@ -257,18 +257,47 @@ features:
   rid_traceability: false              # L3
   four_quality_gates: false            # L3
 
-# Optional ports (0.5.0). Absent → trunk main, no ticket transitions.
-branches:                              # branch model; read by work-*
+# Optional ports (0.5.0). Every key is optional; absent → 0.4.4 behavior.
+branches:                              # branch model; read by work-*, justfile, ci-gates
   trunk: main                          # epic and issue branches start here
   pr_base: main                        # default PR target; defaults to trunk
-  promotion: { kind: none }            # none | merge | tag — how trunk reaches production
-code_host: github                      # where PRs live; only github ships
+  promotion:                           # how trunk reaches production; absent → kind: none
+    kind: none                         # none | merge | tag
+    to: main                           # kind: merge → the release branch trunk merges into
+    tag_pattern: "v*"                  # kind: tag → tags that mark a release
+    requires: [full-suite]             # gates that must be green on the promoted commit
+    approval: required                 # required | none
+code_host: github                      # where PRs live; only github ships. Separate from capture:
 tracker:                               # settings for the active capture cartridge
   transport: cli                       # cli | rest | mcp, as the cartridge supports
   status_map:                          # opt-in; absent → work skills never transition
     in_progress: "In Progress"
     in_review: "In Review"
     done: "Done"
+  sub_issues: false                    # github-issues: also attach tasks as native sub-issues
+  project:                             # github-issues: also add epic and tasks to a Projects board
+    owner: <org-or-user>
+    number: <project-number>
+    status_field: Status               # single-select field `transition` sets
+affected:                              # affected-graph port; read by `just affected`, test-smart
+  adapter: git-diff                    # git-diff | turborepo | nx
+test_tiers:                            # test-tier port; absent → `test` everywhere, full suite in CI
+  tiers:                               # tier name → the recipe that runs it
+    unit: test
+    integration: integration-test
+    e2e: test-e2e
+  run:                                 # where each tier runs: a list, or `all`
+    local: [unit]                      # the local gate (tdd-loop, work-issue)
+    pr: [unit, integration]
+    merge: [unit, integration, e2e]
+    nightly: all
+review:                                # reviewer port (self-review); absent → self only
+  reviewers: [self, blind]             # self | blind | adversarial | refuter
+  required: [blind]                    # must pass before the PR opens; default: every reviewer
+  adversarial: { count: 2 }            # how many adversarial subagents run
+  followup: { resolve_threads: false } # --followup resolves the threads it fixed
+fanout:
+  same_file: serialize                 # serialize | warn | off — work-fanout's same-file guard
 ```
 
 Skills using a non-default port value print one line saying so (`branch model: trunk=integ, pr_base=integ (from .ffflow/config.yaml)`).
@@ -317,6 +346,16 @@ auditors:
 extends: typescript-stack
 justfile_maturity: 2            # justfile tier 0–4; absent means 0
 vulns_threshold: high           # Tier 2 `vulns` severity floor: low | moderate | high | critical; absent means critical
+compliance:                     # 0.5.0, Tier 2; all optional
+  vulns_threshold: high         # preferred over the top-level key when both are set
+  licenses: { deny: [GPL-3.0, AGPL-3.0] }
+  suppressions: .ffflow/suppressions.yaml   # id, reason, expires; an expired entry fails
+  evidence_dir: compliance/evidence         # one subfolder per release or commit
+deploy:                         # 0.5.0, Tier 3 deploy-target port
+  target: none                  # none | k8s-gcp | ecs-aws | vercel
+  environments: [staging, prod]
+runtime:                        # 0.5.0, Tier 3 local-runtime port
+  kind: none                    # none | compose
 dimensions:
   test_runner: { tool: jest }
   coverage_threshold_line: 90
@@ -487,7 +526,7 @@ For each skill: purpose, inputs, outputs, dependencies (other skills it loads), 
 - `pipeline.py` (stdlib Python) collects plan roots from the working tree, the default ref and remote branches, plus tracker issues and open PRs, into a raw snapshot; a pure build step turns it into the model.
 - Joins epics to roots and phases from both sides: the `docs/roadmap/<slug>/…` link in the epic body and `Epic: #N` under a plan file's `## Captured tasks`.
 - Progress is task issue state, not checklist ticks. Data gaps (unlinked epics, missing roots, stale numbering) are findings, never silently fixed.
-- PRDs: ppp bundles (a folder with `medium.md` and `state.json`), read directly — fff never calls ppp. A roadmap's `Source:` line links it to the bundle it was planned from.
+- PRDs: ppp bundles (a folder with `medium.md` and `state.json`), read directly — fff never calls ppp. A roadmap's `Source:` line links it to the bundle it was planned from, and each phase's `Delivers:` line names the PRD increments (`I-n`) it ships.
 - Read-only.
 
 #### `pipeline-next`
@@ -690,8 +729,10 @@ Folded into one `justfile` skill with tier cartridges. Folds aug-just in as FFFl
 
 - `justfile/SKILL.md` — Baseline interface (test, lint, format, check-all, etc.) + the 5-tier maturity model.
 - `cartridges/tier-1-quality.md` — test-watch, integration-test, complexity, loc, duplicates, slowtests.
-- `cartridges/tier-2-security.md` — vulns (check-only, `vulns_threshold`), vulns-fix, lic, sbom, doctor.
-- `cartridges/tier-3-advanced.md` — deploy, migrate, logs, status.
+- `cartridges/tier-2-security.md` — vulns (check-only, `compliance.vulns_threshold`), vulns-fix, licenses (alias `lic`), sbom, secrets, doctor. All check-only; `.ffflow/suppressions.yaml` entries carry a reason and expiry; reports land in `compliance.evidence_dir`.
+- `cartridges/tier-3-advanced.md` — deploy, promote (per `branches.promotion`), test-smart, migrate, logs, status. Deploy targets in `tier-3-advanced/targets/` (`k8s-gcp`, `ecs-aws`, `vercel`); the per-worktree local runtime in `tier-3-advanced/runtime/compose.md` (dev-up, dev-down, dev-env, seed).
+- `cartridges/affected.md` (+ `affected/{git-diff,turborepo,nx}.md`) — the `affected` recipe: changed paths or packages relative to `branches.pr_base`.
+- `cartridges/test-tiers.md` — `test-tier TIER`, run per `test_tiers`; with none set it runs `test`.
 - `cartridges/tier-4-polyglot.md` — multi-language recipe extensions (the structural shape lives in `stack/cartridges/polyglot.md`).
 
 **Concept/language split.** Each tier file describes the language-agnostic concept (recipe list, rules, anti-patterns) and indexes per-stack recipe bodies under a sibling folder of the same stem — e.g. `cartridges/tier-1-quality/{python,typescript,java,rust}.md`. Adding a language is one new file per tier it touches; the concept file never grows. This keeps the cartridge set O(concepts), not O(concepts × languages), and matches the one-file-per-language axis already used in `stack/cartridges/`. Tier 4 has no per-language bodies (it delegates structure to the polyglot stack cartridge), so it has no folder.
@@ -710,7 +751,7 @@ Folded into one `justfile` skill with tier cartridges. Folds aug-just in as FFFl
 - `hemingway` — Concision discipline for prompt content; used in skill authoring.
 - `zero-tech-debt` — Review-time discipline: fix nits in-flight if <15 min and uncontroversial. Loaded by `self-review` and `work-issue` Phase 5.
 - `yagni` — Tension partner with `zero-tech-debt`. Provides the TODO-with-trigger format for legitimate deferrals. Vague triggers forbidden.
-- `cartridges` — `list` prints each port's shipped and project-local cartridges and marks overrides; `check` runs the contract checks on `.ffflow/cartridges/`. Both call `tests/test_cartridge_contracts.py`.
+- `cartridges` — `list` prints each port's shipped and project-local cartridges and marks overrides; `check` runs the contract checks on `.ffflow/cartridges/`. Both call `skills/cartridges/contracts.py`.
 
 ### 5.12 Onboarding
 
@@ -821,7 +862,7 @@ Reference §2.7. When in doubt, lead with the distinctive word.
 
 ### 7.9 Cartridges are ports' adapters
 
-Whatever varies between projects (tracker, stack, audit type, justfile tier, affected graph, deploy target, local runtime) is a port, and each cartridge is one adapter for it. Every shipped cartridge carries a manifest (`name`, `port`, `ffflow`, optional `reads` and `provides`). A project can override or add cartridges in `.ffflow/cartridges/<port>/<name>.md`; every skill that loads a cartridge states the same lookup rule. Interface and contracts: [`cartridges.md`](cartridges.md). Tests: `plugin/tests/test_cartridge_contracts.py`.
+Whatever varies between projects (tracker, stack, audit type, justfile tier, affected graph, deploy target, local runtime) is a port, and each cartridge is one adapter for it. Every shipped cartridge carries a manifest (`name`, `port`, `ffflow`, optional `provides`). A project can override or add cartridges in `.ffflow/cartridges/<port>/<name>.md`; every skill that loads a cartridge states the same lookup rule. Interface and contracts: [`cartridges.md`](cartridges.md). Checker: `plugin/skills/cartridges/contracts.py`; tests: `plugin/tests/test_cartridge_contracts.py`.
 
 ---
 

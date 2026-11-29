@@ -2,7 +2,6 @@
 name: tier-2-security
 port: justfile
 ffflow: ">=0.5.0"
-reads: [compliance.vulns_threshold, compliance.licenses.deny, compliance.suppressions, compliance.evidence_dir]
 provides: [vulns, vulns-fix, licenses, sbom, secrets, doctor]
 ---
 # Justfile cartridge: Tier 2 — security and compliance

@@ -2,7 +2,6 @@
 name: github-issues
 port: tracker
 ffflow: ">=0.5.0"
-reads: [tracker.transport, tracker.sub_issues, tracker.project, tracker.status_map]
 provides: [create-epic, create-task, link, view, list-children, comment, transition, close]
 ---
 # Capture cartridge: GitHub Issues

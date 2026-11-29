@@ -76,8 +76,8 @@ Mark each as `OK`, `missing`, `misconfigured`, or `lower-than-floor`.
 If `.ffflow/cartridges/` exists, run the contract checks and the listing:
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tests/test_cartridge_contracts.py" --check .ffflow/cartridges
-python3 "${CLAUDE_PLUGIN_ROOT}/tests/test_cartridge_contracts.py" --list .
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/cartridges/contracts.py" --check .ffflow/cartridges
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/cartridges/contracts.py" --list .
 ```
 
 Report each local cartridge: `✓` passes, `✗` fails (with the checker's reason), `~` passes with a warning (an `ffflow:` range that excludes this version). Mark the ones that override a shipped cartridge; an override doesn't receive the shipped copy's fixes, so name it even when it passes.

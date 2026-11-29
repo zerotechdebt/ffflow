@@ -177,7 +177,7 @@ Write the managed block into the project's root `CLAUDE.md`. If no root CLAUDE.m
 
 **Idempotency:** if the markers already exist, replace only what's between them. Never touch a byte outside. If the markers are missing or malformed, rewrite the block whole.
 
-This is the canonical text. `upgrade-ffflow` refreshes it from here, so this block is the single source of truth — update it here and the upgrade path follows automatically:
+This is the canonical text. `upgrade-ffflow` refreshes it from here, so this block is the single source of truth — update it here and the upgrade path follows automatically. The marker's version is the release that last changed this text; bump it with the text, not with every release:
 
 ```markdown
 <!-- ffflow:beliefs v0.4.3 — managed by /fff:upgrade-ffflow. Edits inside this block are overwritten. -->

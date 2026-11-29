@@ -2,7 +2,6 @@
 name: test-tiers
 port: justfile
 ffflow: ">=0.5.0"
-reads: [test_tiers.tiers, test_tiers.run]
 provides: [test-tier]
 ---
 # Justfile cartridge: test tiers (port)

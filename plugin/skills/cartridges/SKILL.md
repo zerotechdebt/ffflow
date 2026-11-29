@@ -23,7 +23,7 @@ No argument means `list`.
 Run from the project root:
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tests/test_cartridge_contracts.py" --list .
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/cartridges/contracts.py" --list .
 ```
 
 Print its output. Then add one line per port whose config selects a cartridge, naming the one in use and where it comes from, by the lookup rule: `tracker: youtrack (project-local, from capture:)`. Config keys per port are in the doc's Ports table. A selected name found nowhere: say so; the loading skill will stop on it.
@@ -33,7 +33,7 @@ If any project-local cartridge overrides a shipped one, end with: overrides don'
 ## check
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tests/test_cartridge_contracts.py" --check .ffflow/cartridges
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/cartridges/contracts.py" --check .ffflow/cartridges
 ```
 
 Print its output. Exit `1` means at least one cartridge fails its contract: list each problem with the file, and point at a shipped cartridge of the same port as the model to follow. Warnings (an `ffflow:` range that excludes this version, an unknown manifest field) don't fail. No `.ffflow/cartridges/`: say the project has no local cartridges.

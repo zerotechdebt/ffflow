@@ -69,7 +69,7 @@ The default is the every-2-PRs cadence. `disable` is for users who want to let a
 
 Before pushing a PR that contains anything other than spec-only changes:
 
-- Either run the project's local repro/smoke (`just test`, `pytest`, `npm test`, level-appropriate) and confirm green, **or**
+- Either run the local gate and confirm green: `just test-tier local` when `test_tiers` is set in `.ffflow/config.yaml` (say so in one line, as `tdd-loop` does), else `just test`, **or**
 - State explicitly in the PR body why local validation wasn't possible (e.g., "requires external API access").
 
 A non-spec-only PR with neither is a protocol violation.

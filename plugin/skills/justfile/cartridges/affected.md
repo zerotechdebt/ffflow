@@ -2,7 +2,6 @@
 name: affected
 port: justfile
 ffflow: ">=0.5.0"
-reads: [affected.adapter, branches.pr_base, branches.trunk]
 provides: [_affected-base]
 ---
 # Justfile cartridge: affected graph (port)
