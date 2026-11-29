@@ -83,6 +83,7 @@ strategy:
     subproject: [backend, frontend]
 
 steps:
+  - uses: extractions/setup-just@v4
   - name: Setup tools for subproject
     run: |
       cd ${{ matrix.subproject }}

@@ -1,12 +1,14 @@
 import type { StorybookConfig } from '@storybook/web-components-vite'
 
 // Web Components lane (Lit + Web Awesome). Stories are the visual catalog of every reasonable state.
+// Storybook 9+ folded controls, actions, viewport and interactions into core;
+// there is no addon-essentials or addon-interactions to list.
 const config: StorybookConfig = {
   stories: ['../src/components/**/*.stories.@(ts|js)'],
   addons: [
-    '@storybook/addon-essentials',
-    '@storybook/addon-interactions', // play() functions = interaction tests
+    '@storybook/addon-docs',
     '@storybook/addon-a11y', // accessibility checks across the story set (L2+)
+    '@storybook/addon-vitest', // play() functions run as Vitest tests (`just test-stories`)
   ],
   framework: { name: '@storybook/web-components-vite', options: {} },
 }

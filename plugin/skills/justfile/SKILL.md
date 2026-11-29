@@ -1,6 +1,6 @@
 ---
 name: justfile
-description: Justfile interface and maturity model for FFFlow — baseline recipes every project implements (test, lint, format, check-all, etc.) plus tier cartridges (Tier 1 quality, Tier 2 security, Tier 3 advanced, Tier 4 polyglot orchestration).
+description: Justfile interface and maturity model for FFFlow — baseline recipes every project implements (test, lint, format, format-check, lint-check, check-all, etc.) plus tier cartridges (Tier 1 quality, Tier 2 security, Tier 3 advanced, Tier 4 polyglot orchestration).
 ---
 
 # justfile
@@ -37,9 +37,17 @@ dev-install:
 format:
     <auto-fix whitespace/style>
 
+# Check formatting without writing files
+format-check:
+    <report unformatted files, exit non-zero; never write>
+
 # Lint code (auto-fix, complexity threshold=10)
 lint:
     <auto-fix linting, complexity=10>
+
+# Lint without fixing (complexity threshold=10)
+lint-check:
+    <report lint findings, exit non-zero; never write>
 
 # Type check code
 typecheck:
@@ -53,8 +61,8 @@ test:
 coverage:
     <unit tests, 95% threshold, blocks if below>
 
-# Run all quality checks (format, lint, typecheck, coverage - fastest first)
-check-all: format lint typecheck coverage
+# Run all quality checks without modifying files (fastest first)
+check-all: format-check lint-check typecheck coverage
     @echo "All checks passed"
 
 # Remove generated files and artifacts
@@ -82,7 +90,7 @@ spec-coverage:
 
 When present, `check-all` extends:
 ```just
-check-all: format lint typecheck coverage spec-coverage
+check-all: format-check lint-check typecheck coverage spec-coverage
 ```
 
 **L3 recipes:**
@@ -101,14 +109,15 @@ mutate:
 
 At L3, `check-all` includes `spec-audit` (but NOT `mutate` — slow gates kill the loop):
 ```just
-check-all: format lint typecheck coverage spec-coverage spec-audit
+check-all: format-check lint-check typecheck coverage spec-coverage spec-audit
 ```
 
 ## Rules
 
 - **Exact names, true comments.** Recipe names must match; tooling calls them. Every recipe carries a one-line comment saying what it does in this project. A cartridge's comment is the default wording for the default recipe. When your recipe differs (a severity, a threshold, an allow-list in place of a deny-list), its comment says what it really does.
 - **All required recipes present (per tier and level).** Stub missing ones.
-- **`check-all` order**: format, lint, typecheck, coverage, spec-coverage, spec-audit. Fastest first.
+- **Fixers and checkers are separate recipes.** `format` and `lint` rewrite files; they are for people. `format-check` and `lint-check` only report; hooks, CI and `check-all` call those. A gate that rewrites files after they were staged passes a commit that CI then rejects: the commit holds the unfixed content and the fix sits unstaged in the working tree.
+- **`check-all` never writes.** Order: format-check, lint-check, typecheck, coverage, spec-coverage, spec-audit. Fastest first. Run `just format lint` first when you want fixes.
 - **`test` vs `spec-test`.** `test` runs unit tests. `spec-test` runs BDD scenarios. They do not overlap. `coverage` measures unit coverage. `spec-coverage` measures spec coverage.
 - **`mutate` is NOT in `check-all`.** Mutation testing is slow. Run it explicitly or on a schedule (e.g., weekly via CI cron). This rule is the single source of truth — other skills reference it rather than restating.
 
@@ -120,7 +129,7 @@ Five tiers. Start at 0. Add tiers when needed. YAGNI applies at every step.
 |---|---|---|---|
 | 0 | Baseline (above) | — | All projects, no exceptions |
 | 1 | Quality patterns: test-watch, integration-test, complexity, loc, duplicates, slowtests | `cartridges/tier-1-quality.md` | Setting up CI/CD; multi-developer; fast feedback wanted |
-| 2 | Security: vulns, lic, sbom, doctor | `cartridges/tier-2-security.md` | Deploying to production; compliance |
+| 2 | Security: vulns, vulns-fix, lic, sbom, doctor | `cartridges/tier-2-security.md` | Deploying to production; compliance |
 | 3 | Production: test-smart, deploy, migrate, logs, status | `cartridges/tier-3-advanced.md` | Production deployment; database-backed |
 | 4 | Polyglot: multi-language orchestration | `cartridges/tier-4-polyglot.md` | Monorepo / multiple languages |
 
@@ -147,7 +156,7 @@ Cartridges are markdown files under `cartridges/`. Load only the cartridge(s) fo
 
 | Level | Required recipes (Tier 0 baseline) |
 |---|---|
-| L0/L1 | default, dev-install, format, lint, typecheck, test, coverage, check-all, clean |
+| L0/L1 | default, dev-install, format, format-check, lint, lint-check, typecheck, test, coverage, check-all, clean |
 | L2 | above + spec-test, spec-coverage |
 | L3 | above + spec-audit, mutate |
 
@@ -165,6 +174,7 @@ See the `stack` skill's cartridges (`python.md`, `typescript.md`, `java.md`, `po
 - A recipe with no comment, or a comment describing something other than what it runs.
 - Putting integration tests in `test`. Use a separate recipe (`integration-test`, from Tier 1).
 - Adding `mutate` to `check-all`. Slow gates kill the loop.
+- Calling `format` or `lint` from a hook, CI or `check-all`. Gates check; people fix.
 - Skipping Tier 0. Baseline is non-negotiable.
 - Adding all tiers upfront. YAGNI.
 - Blocking on `spec-audit` failures in local dev. CI-only gate.

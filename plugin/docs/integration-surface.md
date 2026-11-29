@@ -77,7 +77,7 @@ These support FFFlow's own execution workflow and stay free to evolve together, 
 - Task-title ordinals (`T<N> — <title>`) and how `work-epic` orders tasks.
 - The epic body's `## Tasks` checklist, and the `## Working notes` section on tasks.
 - One commit per task, commit-message wording, and the PR title.
-- How `work-epic` finds the epic's title and body ([#5](https://github.com/zerotechdebt/ffflow/issues/5)).
+- How `work-epic` reads the epic's title and body (today `gh issue view <epic-number>`).
 
 ## Not yet in the surface
 

@@ -115,8 +115,14 @@ _no_tests:
 format:
     @if [ "$(just _empty)" = "yes" ]; then echo "format: no source files yet"; else uv run ruff format .; fi
 
+format-check:
+    @if [ "$(just _empty)" = "yes" ]; then echo "format-check: no source files yet"; else uv run ruff format --check .; fi
+
 lint:
     @if [ "$(just _empty)" = "yes" ]; then echo "lint: no source files yet"; else uv run ruff check --fix .; fi
+
+lint-check:
+    @if [ "$(just _empty)" = "yes" ]; then echo "lint-check: no source files yet"; else uv run ruff check .; fi
 
 typecheck:
     @if [ "$(just _empty)" = "yes" ]; then echo "typecheck: no source files yet"; else uv run mypy src; fi
@@ -127,7 +133,7 @@ test:
 coverage:
     @if [ "$(just _no_tests)" = "yes" ]; then echo "coverage: no tests yet"; else uv run pytest tests --cov=src --cov-fail-under=95 --cov-report=term-missing; fi
 
-check-all: format lint typecheck coverage
+check-all: format-check lint-check typecheck coverage
     @echo "All checks passed"
 
 clean:

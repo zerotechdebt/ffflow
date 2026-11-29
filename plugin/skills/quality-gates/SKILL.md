@@ -9,7 +9,7 @@ description: The four-gate model (Structure, Correctness, Coverage, Maintainabil
 
 Reference rulebook (L3). Loaded as context by `work-issue`, `ci-gates`, and L3 auditors. Not invoked as a tool.
 
-Four gates. Ordered by speed. Fast feedback first. All must pass for a PR to merge. Implemented in CI by `ci-gates` invoking `/audit --ci`; this skill describes the *model*.
+Four gates. Ordered by speed. Fast feedback first. All must pass for a PR to merge. Implemented in CI by `ci-gates`, which calls the justfile recipes for each gate (skill-based audits are a stub there until a headless entry point exists); this skill describes the *model*.
 
 ## Gate 1: Structure
 

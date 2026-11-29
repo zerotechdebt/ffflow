@@ -72,7 +72,7 @@ A non-spec-only PR with neither is a protocol violation.
    - Issue ID → `gh issue view <id>` for body and metadata.
    - Task file → read directly.
 3. Detect resume state by branch + PR:
-   - **Branch exists, PR merged** → done. Exit.
+   - **Branch exists, PR merged** → run Phase 7 if the issue is still open, then exit.
    - **Branch exists, PR open** → resume at Phase 5.
    - **Branch exists, no PR** → resume from where commits left off.
    - **No branch** → create from main: `git checkout -b <branch>`.
@@ -147,7 +147,13 @@ gh pr create \
   --body "<body>"
 ```
 
-PR body shape:
+PR body shape. Before writing it, compare the PR's base to the repo default branch (`gh repo view --json defaultBranchRef -q .defaultBranchRef.name`). GitHub honors `Closes #<issue-id>` only on PRs into the default branch. If the base differs, replace the `Closes` line with a note so reviewers know the issue closes by hand (Phase 7):
+
+```markdown
+> Note: this PR targets `<base>`, not the default branch (`<default>`). GitHub will not auto-close #<issue-id>; it is closed explicitly after merge.
+```
+
+Otherwise:
 
 ```markdown
 Closes #<issue-id>
@@ -173,6 +179,23 @@ After creating the PR, **post a one-line summary in the session** per the PR-che
 ```
 created PR #<n> — task-<id>: <title> (draft=<bool>)
 ```
+
+### Phase 7 — Post-merge (after the human merges)
+
+Runs only once the user confirms the PR merged. Check whether GitHub closed the issue:
+
+```bash
+gh pr view <pr> --json baseRefName,state
+gh issue view <issue-id> --json state
+```
+
+If the issue is still open (always the case when the base isn't the default branch), close it with a link to the PR:
+
+```bash
+gh issue close <issue-id> -c "Landed in PR #<pr> (merged into <base>)."
+```
+
+Markdown backend: set the task file's `**Status:**` to `done` instead.
 
 ## Idempotency
 
@@ -210,3 +233,4 @@ created PR #<n> — task-<id>: <title> (draft=<bool>)
 - [ ] Level-appropriate audits ran.
 - [ ] `self-review` clean.
 - [ ] PR body cites issue, spec changes, tests.
+- [ ] PR body says up front when the base isn't the default branch (no `Closes` auto-close).

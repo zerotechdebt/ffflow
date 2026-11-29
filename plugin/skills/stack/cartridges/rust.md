@@ -125,8 +125,15 @@ _empty:
 format:
     @if [ "$(just _empty)" = "yes" ]; then echo "format: workspace empty, nothing to format"; else cargo fmt --all; fi
 
+format-check:
+    @if [ "$(just _empty)" = "yes" ]; then echo "format-check: workspace empty, nothing to check"; else cargo fmt --all -- --check; fi
+
+# Clippy runs without --fix here, so lint and lint-check run the same check.
 lint:
     @if [ "$(just _empty)" = "yes" ]; then echo "lint: workspace empty, nothing to lint"; else cargo clippy --all-targets --all-features --workspace -- -D warnings; fi
+
+lint-check:
+    @if [ "$(just _empty)" = "yes" ]; then echo "lint-check: workspace empty, nothing to lint"; else cargo clippy --all-targets --all-features --workspace -- -D warnings; fi
 
 typecheck:
     @if [ "$(just _empty)" = "yes" ]; then echo "typecheck: workspace empty, nothing to check"; else cargo check --all-targets --all-features --workspace; fi
@@ -137,7 +144,7 @@ test:
 coverage:
     @if [ "$(just _empty)" = "yes" ]; then echo "coverage: workspace empty, nothing to measure"; else cargo llvm-cov --workspace --fail-under-lines 95 --lcov --output-path lcov.info; fi
 
-check-all: format lint typecheck coverage
+check-all: format-check lint-check typecheck coverage
     @echo "All checks passed"
 
 clean:

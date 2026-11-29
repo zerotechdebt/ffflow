@@ -16,9 +16,9 @@ Called by `plan-capture` when `.ffflow/config.yaml` has `capture: markdown`.
 
 | Protocol | Markdown |
 |---|---|
-| Epic-equivalent (per phase, or per plan for single-slice) | `docs/tasks/<slug>/EPIC-<phase>.md` |
-| Task | `docs/tasks/<slug>/task-N.md` |
-| Dependency | `**Depends on:** task-X` line in the task file |
+| Epic-equivalent (per phase, or per plan for single-slice) | `docs/tasks/<slug>/phase-P/EPIC.md` (single-slice: `docs/tasks/<slug>/EPIC.md`) |
+| Task | `docs/tasks/<slug>/phase-P/task-N.md` (single-slice: `docs/tasks/<slug>/task-N.md`) |
+| Dependency | `**Depends on:** task-X` (same phase) or `phase-Q/task-X` (another phase) line in the task file |
 | Spec back-link | Inline in task body |
 | Roadmap back-link | `Roadmap: docs/roadmap/<slug>/phases/phase-N.md` line in working notes |
 | Index | `docs/tasks/<slug>/TASKS.md` |
@@ -34,33 +34,38 @@ docs/
 │       ├── phase-1.md
 │       └── phase-2.md
 └── tasks/<slug>/             # task layer — this cartridge writes here
-    ├── EPIC-phase-1.md       # one per phase (or one EPIC-<slug>.md for single-slice plans)
-    ├── EPIC-phase-2.md
-    ├── task-1.md
-    ├── task-2.md
+    ├── phase-1/
+    │   ├── EPIC.md
+    │   ├── task-1.md
+    │   └── task-2.md
+    ├── phase-2/
+    │   ├── EPIC.md
+    │   └── task-1.md         # numbering restarts per phase
     └── TASKS.md              # local index for this slug
 ```
+
+**Task numbers restart in each phase**, as the protocol defines them: `N` is the task's 1-based position in its phase's dependency-ordered list, the same `N` as the `T<N>` title ordinal. So the first task of phase 2 is `phase-2/task-1.md`, titled `T1 — …`. The phase directory keeps two phases' `task-1.md` apart.
 
 Two sibling subtrees under `docs/`:
 - `docs/roadmap/<slug>/` — rationale, never deleted.
 - `docs/tasks/<slug>/` — work items, can be deleted after roadmap completion.
 
-For single-slice plans (no roadmap), the cartridge skips per-phase EPIC files and produces a single `docs/tasks/<slug>/EPIC.md`.
+For single-slice plans (no roadmap), there are no phase directories: the cartridge writes `docs/tasks/<slug>/EPIC.md` and `docs/tasks/<slug>/task-N.md` directly.
 
 ## "API" specifics
 
-### Create epic file (`docs/tasks/<slug>/EPIC-phase-N.md`, or `EPIC.md` for single-slice)
+### Create epic file (`docs/tasks/<slug>/phase-P/EPIC.md`, or `EPIC.md` for single-slice)
 
-Body per the protocol's epic shape, plus `**Status:** open` at top. For roadmap plans, body includes a `Roadmap: docs/roadmap/<slug>/phases/phase-N.md` line.
+Body per the protocol's epic shape, plus `**Status:** open` at top. For roadmap plans, body includes a `Roadmap: docs/roadmap/<slug>/phases/phase-P.md` line.
 
-### Create each task file (`docs/tasks/<slug>/task-N.md`)
+### Create each task file (`docs/tasks/<slug>/phase-P/task-N.md`, or `task-N.md` for single-slice)
 
 ```markdown
 # T<N> — <title>
 
 **Status:** open
-**Epic:** [EPIC-phase-N](EPIC-phase-N.md)
-**Depends on:** task-X (or "None")
+**Epic:** [EPIC](EPIC.md)
+**Depends on:** task-X, phase-Q/task-Y (or "None")
 
 <body of <plan-dir>/tasks/task-N.md verbatim>
 
@@ -68,10 +73,12 @@ Body per the protocol's epic shape, plus `**Status:** open` at top. For roadmap 
 ## Working notes
 - Branch: `task/<plan-slug>/task-N-<short-title>`
 - Spec back-link: <link>
-- Roadmap: docs/roadmap/<slug>/phases/phase-N.md   (for roadmap plans only)
+- Roadmap: docs/roadmap/<slug>/phases/phase-P.md   (for roadmap plans only)
 
-To start work: /work-issue docs/tasks/<slug>/task-N.md
+To start work: /work-issue docs/tasks/<slug>/phase-P/task-N.md
 ```
+
+`<plan-slug>` is the slug of the phase's own plan, so branch names stay distinct across phases even though task numbers restart.
 
 ### Index file (`docs/tasks/<slug>/TASKS.md`)
 
@@ -80,14 +87,14 @@ To start work: /work-issue docs/tasks/<slug>/task-N.md
 
 | ID | Phase | Title | Status | Depends |
 |---|---|---|---|---|
-| EPIC-phase-1 | 1 | <phase title> | open | — |
-| task-1 | 1 | <title> | open | — |
-| task-2 | 1 | <title> | open | task-1 |
-| EPIC-phase-2 | 2 | <phase title> | open | phase-1 |
-| task-3 | 2 | <title> | open | task-2 |
+| phase-1/EPIC | 1 | <phase title> | open | — |
+| phase-1/task-1 | 1 | T1 — <title> | open | — |
+| phase-1/task-2 | 1 | T2 — <title> | open | phase-1/task-1 |
+| phase-2/EPIC | 2 | <phase title> | open | phase-1 |
+| phase-2/task-1 | 2 | T1 — <title> | open | phase-1/task-2 |
 ```
 
-For single-slice plans, omit the Phase column.
+For single-slice plans, omit the Phase column and the `phase-P/` prefix.
 
 Re-runs update the table rows but preserve any user-edited Status column.
 
@@ -99,8 +106,12 @@ Re-runs update the table rows but preserve any user-edited Status column.
   "roadmap": "docs/roadmap/<slug>/",
   "phases": {
     "phase-1": {
-      "epic": "docs/tasks/<slug>/EPIC-phase-1.md",
-      "tasks": { "task-1": "docs/tasks/<slug>/task-1.md" }
+      "epic": "docs/tasks/<slug>/phase-1/EPIC.md",
+      "tasks": { "task-1": "docs/tasks/<slug>/phase-1/task-1.md" }
+    },
+    "phase-2": {
+      "epic": "docs/tasks/<slug>/phase-2/EPIC.md",
+      "tasks": { "task-1": "docs/tasks/<slug>/phase-2/task-1.md" }
     }
   },
   "captured_at": "<UTC ISO>"
@@ -119,6 +130,8 @@ Markdown is the tracker. Status lives at the top of each task file (`**Status:**
 
 - Task files live in `docs/tasks/<slug>/` (sibling to `docs/roadmap/<slug>/`).
 - One file per task. No multi-task files.
+- Task numbers restart per phase; the `phase-P/` directory keeps them apart. Never number across phases: a task's file number and its `T<N>` title ordinal must agree.
+- Captures made before 0.4.4 numbered across phases in one flat directory. Leave in-flight ones as they are (their `captured.json` still maps them); new captures use the phase layout.
 - Per-slug `TASKS.md` index lives inside the slug dir.
 - Markdown links between files use repo-relative paths.
 - Stage the writes but don't commit — same rule as plan-capture's roadmap layer. User owns the commit.

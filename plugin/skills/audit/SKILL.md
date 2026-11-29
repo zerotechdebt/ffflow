@@ -172,7 +172,7 @@ Cartridges decide what's auto-fixable. By default, conservative.
 
 ## CI integration
 
-The CI workflow (`ci-gates`) runs `audit --ci`. Non-zero exit fails the PR check. Findings appear as GitHub Actions annotations via the workflow.
+`--ci` defines the machine-readable report and exit code for a CI caller. FFFlow has no supported headless entry point for running this skill in CI yet, so `ci-gates` ships the audit gate as a stub and runs only the checks that have their own CLI (for example `just spec-audit`). A project that wires audits into CI itself (see `ci-gates`) owns that wiring.
 
 ## Idempotency
 
