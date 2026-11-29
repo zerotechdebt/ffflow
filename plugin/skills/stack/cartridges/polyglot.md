@@ -1,3 +1,8 @@
+---
+name: polyglot
+port: stack
+ffflow: ">=0.5.0"
+---
 # Stack cartridge: Polyglot
 
 ## Purpose

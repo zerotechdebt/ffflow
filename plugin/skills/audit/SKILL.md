@@ -42,8 +42,11 @@ Per-type auditors live as cartridges under `cartridges/`. The coordinator loads 
 | `cartridges/refactor.md` | any level | complexity, LoC, duplication, hot spots, test health |
 | `cartridges/tech-debt.md` | any level | bare TODOs, vague triggers, "we should..." patterns, PR-body "future work" prose. Enforces `zero-tech-debt` + `yagni` |
 | `cartridges/rid.md` | L3 only | wraps `specdrive audit` |
+| `cartridges/ui.md` | L1+, when the stack includes a UI cartridge | view-layer purity; advisory at L0/L1, blocking at L2/L3 |
 
 Cartridges aren't separate skills — they're reference files. The LLM doesn't see them in its skill index; this skill loads them when needed.
+
+**Cartridge lookup** (port `audit`, named by the `--type` value). Look for `.ffflow/cartridges/<port>/<name>.md` in the project first, then the shipped cartridge; if the project's copy is used, print `cartridge <port>/<name>: project-local (.ffflow/cartridges/…)`. If a project-local cartridge's `ffflow:` range excludes this plugin's version, warn and use it anyway. Ports and manifest: [`docs/cartridges.md`](../../docs/cartridges.md). A project-local audit cartridge with a new name adds a `--type`, and the default run includes it unless its `## Purpose` says it doesn't apply at this level.
 
 ## Mechanical checks vs. judgement audits
 

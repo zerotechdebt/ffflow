@@ -1,3 +1,9 @@
+---
+name: ui
+port: audit
+ffflow: ">=0.5.0"
+reads: [ui]
+---
 # Audit cartridge: view-layer purity
 
 ## Purpose

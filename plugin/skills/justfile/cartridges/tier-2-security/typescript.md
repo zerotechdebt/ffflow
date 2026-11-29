@@ -1,3 +1,9 @@
+---
+name: tier-2-security/typescript
+port: justfile
+ffflow: ">=0.5.0"
+provides: [vulns, vulns-fix, licenses, sbom, doctor]
+---
 # Tier 2 security — TypeScript recipes
 
 Implements the [Tier 2 security](../tier-2-security.md) recipe contract for the TypeScript stack. See that file for the recipe list, the shared recipes these call (`vulns_threshold`, `_suppressions`, `_unrecorded`, `_evidence-dir`, `_license-deny`, `secrets`), suppressions, evidence, CI integration and anti-patterns.

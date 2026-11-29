@@ -1,3 +1,9 @@
+---
+name: turborepo
+port: affected
+ffflow: ">=0.5.0"
+provides: [affected, test-smart]
+---
 # Affected adapter — Turborepo
 
 Implements the [affected](../affected.md) contract for a Turborepo monorepo. Prints package names, not paths.

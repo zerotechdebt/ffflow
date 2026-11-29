@@ -1,3 +1,9 @@
+---
+name: claude-md
+port: audit
+ffflow: ">=0.5.0"
+provides: [check-docs]
+---
 # Audit cartridge: CLAUDE.md freshness
 
 ## Purpose

@@ -25,11 +25,13 @@ Console report.
 ### 1. Read config
 
 - Level (default L0).
-- Stack (one of `python`, `typescript`, `java`, `polyglot` — resolves to a cartridge under `stack/`).
+- Stack (a shipped name such as `python`, `typescript`, `java`, `polyglot`, or a project-local one — resolves to a `stack` cartridge by the lookup below).
 - `.ffflow/stack.yaml` overrides if present, including `justfile_maturity` (0–4; absent means 0), `compliance` (with `compliance.vulns_threshold`, or 0.4.4's top-level `vulns_threshold`; absent means critical), `deploy` and `runtime`.
 - Port keys in `.ffflow/config.yaml`: `branches`, `affected`, `test_tiers`.
 
 If no config: report "no FFFlow config; run /init-ffflow first" and exit.
+
+**Cartridge lookup** (ports `stack`, `justfile`, `affected`, `deploy-target`, `runtime`, each named by its config value). Look for `.ffflow/cartridges/<port>/<name>.md` in the project first, then the shipped cartridge; if the project's copy is used, print `cartridge <port>/<name>: project-local (.ffflow/cartridges/…)`. If a project-local cartridge's `ffflow:` range excludes this plugin's version, warn and use it anyway. Ports and manifest: [`docs/cartridges.md`](../../docs/cartridges.md).
 
 ### 2. Load stack skill
 
@@ -53,7 +55,7 @@ Mark each as `OK`, `missing`, `misconfigured`, or `lower-than-floor`.
 ### 4. Justfile & infra checks
 
 - Baseline `justfile` recipes present (`test`, `lint`, `lint-check`, `format`, `format-check`, `typecheck`, `coverage`, `check-all`)? `check-all`, hooks and CI call the check-only recipes, never `format`/`lint`?
-- Pattern groups present for every tier up to `justfile_maturity` (orthogonal to FFFlow level). Recipes from a higher tier are fine; report them, don't demand the rest. Cartridges live under `skills/justfile/cartridges/`:
+- Pattern groups present for every tier up to `justfile_maturity` (orthogonal to FFFlow level). Recipes from a higher tier are fine; report them, don't demand the rest. A tier's expected recipes are the `provides:` of its resolved cartridge (`justfile/tier-N-…`, local or shipped); the shipped lists are:
   - Tier 1: `tier-1-quality.md` (test-watch, integration-test, complexity, loc, duplicates, slowtests)
   - Tier 2: `tier-2-security.md` (vulns, vulns-fix, licenses, sbom, secrets, doctor). Every scanner must be check-only (no `--fix`); `vulns`' floor is `compliance.vulns_threshold` (or top-level `vulns_threshold`; absent means critical). A `lic` recipe with no `licenses` is the pre-0.5.0 name: report it, suggest the rename plus `alias lic := licenses`.
   - Tier 3: `tier-3-advanced.md` (test-smart, migrate, logs, status; deploy and promote when `deploy.target` is set)
@@ -68,6 +70,17 @@ Mark each as `OK`, `missing`, `misconfigured`, or `lower-than-floor`.
   - `check-architecture` present but no layer-rules config (`.importlinter`, `[tool.importlinter]`, `.dependency-cruiser.cjs`) → note only: it's the configured no-op.
 - Git hooks installed? Pre-push runs `check-architecture` / `check-docs` when the recipes exist?
 - CI workflow installed (`ffflow-ci.yml`)? Its triggers match `branches` (no hard-coded `main` when `branches.pr_base` / `trunk` say otherwise)? With `test_tiers`: gate 2 runs `just test-tier pr`, and `ffflow-merge.yml` and `ffflow-nightly.yml` exist?
+
+### 4a. Project-local cartridges
+
+If `.ffflow/cartridges/` exists, run the contract checks and the listing:
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/tests/test_cartridge_contracts.py" --check .ffflow/cartridges
+python3 "${CLAUDE_PLUGIN_ROOT}/tests/test_cartridge_contracts.py" --list .
+```
+
+Report each local cartridge: `✓` passes, `✗` fails (with the checker's reason), `~` passes with a warning (an `ffflow:` range that excludes this version). Mark the ones that override a shipped cartridge; an override doesn't receive the shipped copy's fixes, so name it even when it passes.
 
 ### 5. FFFlow adoption checks
 
@@ -97,6 +110,11 @@ Justfile
   test-tier (test_tiers set)   ✓  e2e runs in nightly only
   check-architecture           ✓  (no layer rules configured)
   check-docs                   ~  .ffflow/bin/doc_staleness.py differs from the plugin's copy
+
+Cartridges (project-local)
+  tracker/youtrack             ✓  new name (capture: youtrack)
+  affected/git-diff            ~  overrides shipped; ffflow ">=0.6.0" excludes 0.5.0
+  justfile/tier-1-quality/python ✗  overrides shipped; provides: 'slowtests' has no recipe heading
 
 Infrastructure
   pre-commit hook              ✓

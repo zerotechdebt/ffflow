@@ -1,3 +1,8 @@
+---
+name: spec
+port: audit
+ffflow: ">=0.5.0"
+---
 # Audit cartridge: spec drift
 
 ## Purpose

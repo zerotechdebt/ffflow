@@ -1,3 +1,8 @@
+---
+name: java
+port: stack
+ffflow: ">=0.5.0"
+---
 # Stack cartridge: Java
 
 ## Purpose

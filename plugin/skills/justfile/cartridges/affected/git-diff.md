@@ -1,3 +1,9 @@
+---
+name: git-diff
+port: affected
+ffflow: ">=0.5.0"
+provides: [affected]
+---
 # Affected adapter — git-diff (default)
 
 Implements the [affected](../affected.md) contract with plain git. Works on every stack, single-package or not.

@@ -1,3 +1,10 @@
+---
+name: tier-3-advanced
+port: justfile
+ffflow: ">=0.5.0"
+reads: [deploy.target, deploy.environments, branches.trunk, branches.promotion, runtime.kind]
+provides: [test-smart, deploy, promote, migrate, logs, status]
+---
 # Justfile cartridge: Tier 3 — production patterns
 
 ## Purpose

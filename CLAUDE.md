@@ -45,6 +45,8 @@ list, not the plugins:
   `--type` values, config schema, anything in fff's
   [`plugin/docs/integration-surface.md`](plugin/docs/integration-surface.md), PPP's bundle format or check
   rule codes).
+- fff's cartridge manifest fields, port names and lookup rule
+  ([`plugin/docs/cartridges.md`](plugin/docs/cartridges.md)) are a documented interface: breaking them is a major.
 
 **Always bump. This is mandatory, not hygiene.** Once a plugin.json carries a version, Claude Code
 decides whether an installed copy is out of date by comparing that string. Users stay on their

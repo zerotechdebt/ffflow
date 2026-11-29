@@ -1,3 +1,8 @@
+---
+name: rust
+port: stack
+ffflow: ">=0.5.0"
+---
 # Stack cartridge: Rust
 
 ## Purpose

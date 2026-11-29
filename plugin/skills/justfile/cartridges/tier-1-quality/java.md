@@ -1,3 +1,9 @@
+---
+name: tier-1-quality/java
+port: justfile
+ffflow: ">=0.5.0"
+provides: [test-watch, integration-test, complexity, loc, duplicates, slowtests]
+---
 # Tier 1 quality — Java recipes
 
 Implements the [Tier 1 quality](../tier-1-quality.md) recipe contract for the Java stack. See that file for the recipe list, rules, and anti-patterns.

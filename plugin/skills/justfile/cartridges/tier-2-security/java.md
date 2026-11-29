@@ -1,3 +1,9 @@
+---
+name: tier-2-security/java
+port: justfile
+ffflow: ">=0.5.0"
+provides: [vulns, vulns-fix, licenses, sbom, doctor]
+---
 # Tier 2 security — Java recipes
 
 Implements the [Tier 2 security](../tier-2-security.md) recipe contract for the Java stack. See that file for the recipe list, the shared recipes these call (`vulns_threshold`, `_unrecorded`, `_evidence-dir`, `secrets`), suppressions, evidence, CI integration and anti-patterns.

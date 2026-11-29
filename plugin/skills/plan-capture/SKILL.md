@@ -59,6 +59,8 @@ The task-layer protocol is the same for all targets. API specifics live in cartr
 
 Load only the cartridge matching `.ffflow/config.yaml capture:`. If the configured backend's cartridge is missing or unreadable, refuse and tell the user.
 
+**Cartridge lookup** (port `tracker`, name = the `capture:` value). Look for `.ffflow/cartridges/<port>/<name>.md` in the project first, then the shipped cartridge; if the project's copy is used, print `cartridge <port>/<name>: project-local (.ffflow/cartridges/…)`. If a project-local cartridge's `ffflow:` range excludes this plugin's version, warn and use it anyway. Ports and manifest: [`docs/cartridges.md`](../../docs/cartridges.md). A project-local cartridge may add a backend fff doesn't ship: `capture: youtrack` loads `.ffflow/cartridges/tracker/youtrack.md`.
+
 Each cartridge is the tracker's adapter for every FFFlow skill, not just capture: it defines the eight verbs of the [tracker protocol](#tracker-protocol-verbs), which `work-issue`, `work-epic` and `work-fanout` also call.
 
 The roadmap layer is **not cartridge-specific** — it always commits to `docs/roadmap/<slug>/` regardless of which task backend is configured.
@@ -90,7 +92,7 @@ This contract matters because `phases/phase-N.md` is committed to the repo at `d
 
 ### 2. Load the cartridge
 
-Read `cartridges/<capture-value>.md`. If missing, stop. Do not silently fall back — the user chose their backend for a reason.
+Resolve `tracker/<capture-value>` by the cartridge lookup above. If neither copy exists, stop. Do not silently fall back — the user chose their backend for a reason.
 
 ### 3. Idempotency check
 

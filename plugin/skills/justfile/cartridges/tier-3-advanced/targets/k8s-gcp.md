@@ -1,3 +1,9 @@
+---
+name: k8s-gcp
+port: deploy-target
+ffflow: ">=0.5.0"
+provides: [deploy]
+---
 # Deploy target — Kubernetes on GCP (GKE + Artifact Registry)
 
 Implements `deploy ENV` from the [Tier 3 concept](../../tier-3-advanced.md) for `deploy.target: k8s-gcp`. A starting hint: cluster, namespace, manifests and IAM are the project's own.
