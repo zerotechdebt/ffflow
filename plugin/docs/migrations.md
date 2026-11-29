@@ -143,7 +143,9 @@ Each entry is one repo-affecting change. Entries are ordered oldest-first within
   detect: |
     Root `CLAUDE.md` contains a matched pair of `<!-- ffflow:beliefs ... -->` and
     `<!-- ffflow:beliefs end -->` markers. If present, compare the version in the
-    opening marker to the current plugin version — older = stale, needs refresh.
+    opening marker to the version in `init-ffflow`'s canonical marker (the release
+    that last changed the block's text, not the plugin version) — older = stale,
+    needs refresh.
     An unmatched or malformed marker pair is a gap, not an error: rewrite it whole.
   remediate: |
     Write or refresh the block per the canonical text in the `init-ffflow` skill.
@@ -536,5 +538,158 @@ Ordered so prerequisites come first: the hook and CI entries call recipes that `
     Cause: pre-0.4.4 the markdown cartridge numbered tasks across phases while
     the protocol (and the `T<N>` title ordinal) numbers them per phase, so a
     phase-2 task could be file `task-3` but title `T1`.
+  autonomous: true
+```
+
+### 0.5.0 — ports: branch model, tracker protocol, test tiers, compliance, mechanical checks
+
+Ordered so prerequisites come first: the hook and CI entry calls recipes that `mechanical-audit-checks` adds, and `no-hardcoded-base` reads the `branches:` block that `branch-model-declared` proposes. Every new config key is optional; absent means 0.4.4 behavior.
+
+```yaml
+- id: branch-model-declared
+  version: 0.5.0
+  title: A repo whose trunk isn't main declares it in branches:
+  applies_when: the default branch isn't main, or origin has an integ, integration, develop or dev branch
+  severity: low
+  detect: |
+    `.ffflow/config.yaml` has a `branches:` block. Find the default branch with
+    `gh repo view --json defaultBranchRef -q .defaultBranchRef.name` (or
+    `git symbolic-ref --short refs/remotes/origin/HEAD`, stripping `origin/`) and
+    integration branches with `git ls-remote --heads origin integ integration develop dev`.
+    Default `main` and no integration branch = not applicable. Otherwise, no
+    `branches:` block = gap.
+  remediate: |
+    Propose a `branches:` block per `init-ffflow`'s branch-model examples
+    (`trunk`, `pr_base`, optional `promotion`) and ask the user to confirm the
+    trunk. Never guess it: the trunk decides where every epic and issue branch
+    starts and where every PR goes.
+
+    Cause: pre-0.5.0 the work skills assumed `main`. From 0.5.0, `work-issue` and
+    `work-epic` stop and ask at branch creation when the default branch isn't
+    `main` and no `branches:` block says what the trunk is.
+  autonomous: false
+
+- id: mechanical-audit-checks
+  version: 0.5.0
+  title: Justfile has check-architecture and check-docs, with the doc-staleness script vendored
+  applies_when: a justfile exists at the project root
+  severity: medium
+  detect: |
+    The root `justfile` defines `check-architecture` and `check-docs`, and
+    `.ffflow/bin/doc_staleness.py` exists and matches the plugin's copy
+    (`cmp -s .ffflow/bin/doc_staleness.py "${CLAUDE_PLUGIN_ROOT}/skills/audit/scripts/doc_staleness.py"`).
+    A missing recipe, a missing script, or a script that differs = gap.
+  remediate: |
+    Delegate to `/fff:stack-init` §4d, which vendors the script (showing the diff
+    and asking before replacing a copy that differs), adds `check-docs` from the
+    `claude-md` audit cartridge and `check-architecture` from the `architecture`
+    cartridge, and keeps any existing recipe of either name. `check-architecture`
+    is a no-op until a layer-rules config exists; writing one is an architecture
+    decision (`/fff:audit --type architecture`), not part of this upgrade.
+    Tell the user to commit `.ffflow/bin/doc_staleness.py`.
+  autonomous: false
+
+- id: hooks-ci-mechanical-checks
+  version: 0.5.0
+  title: Pre-push hook and CI gate 1 run the mechanical checks
+  applies_when: the justfile defines check-architecture or check-docs, and a pre-push hook or .github/workflows/ffflow-ci.yml exists
+  severity: low
+  detect: |
+    For each hook file that exists (`.git/hooks/pre-push`, `.githooks/pre-push`,
+    `.pre-commit-config.yaml`) and for `.github/workflows/ffflow-ci.yml`:
+    `grep -nE 'check-architecture|check-docs'` finds both names. In the CI
+    workflow, gate 1's checkout also sets `fetch-depth: 0` (check-docs reads
+    history). Any miss = gap.
+  remediate: |
+    Requires `mechanical-audit-checks` first (the recipes must exist). Add the
+    `has()`-guarded `just check-architecture` / `just check-docs` lines to the
+    pre-push hook per the `git-hooks` skill (pre-commit framework: the
+    `ffflow-check-architecture` and `ffflow-check-docs` hooks at
+    `stages: [pre-push]`), and the two guarded gate-1 steps plus `fetch-depth: 0`
+    per `ci-gates`. Leave other hook and workflow content alone.
+  autonomous: true
+
+- id: licenses-recipe
+  version: 0.5.0
+  title: Tier 2 licence check is named licenses, keeps a lic alias, and checks dependencies
+  applies_when: the justfile defines a `lic` or `licenses` recipe
+  severity: low
+  detect: |
+    The justfile defines a `licenses` recipe, and `lic` exists only as
+    `alias lic := licenses`. On Java, the `licenses` body runs
+    license-maven-plugin's `add-third-party` with `failOnBlacklist`, not
+    `license:check`. A `lic` recipe with no `licenses`, or Java's
+    `license:check` = gap.
+  remediate: |
+    Rename the `lic` recipe to `licenses` and add `alias lic := licenses`, so
+    scripts that call `just lic` keep working. Take the body from the stack's
+    file under the `justfile` skill's `tier-2-security/` (or delegate to
+    `/fff:stack-init`). Check hooks and CI for `just lic` and offer to switch
+    them to `just licenses`. Java: set `excludedLicenses` in the pom's
+    license-maven-plugin configuration to match `compliance.licenses.deny`.
+
+    Cause: pre-0.5.0 the recipe was `lic`, and Java's ran `license:check`, which
+    on most setups checks source-file headers, not dependency licences.
+  autonomous: false
+
+- id: no-hardcoded-base
+  version: 0.5.0
+  title: Recipes and CI triggers read the base branch from branches:, not main
+  applies_when: config.branches sets trunk or pr_base to something other than main
+  severity: medium
+  detect: |
+    `grep -nE 'origin/main|--changed main|diff main' justfile` finds nothing, and
+    the `branches:` triggers in `.github/workflows/ffflow-*.yml` name
+    `branches.pr_base` / `branches.trunk`, not `main`. Any hit = gap.
+  remediate: |
+    Requires `branch-model-declared` first. Replace hard-coded bases in recipes
+    with `_pr_base` (the `justfile` skill's Ports section) or the `affected`
+    recipe, via `/fff:stack-init` §4e. Rewrite workflow triggers from `branches`
+    via `/fff:ci-gates`, which shows the diff and asks.
+
+    Cause: pre-0.5.0 templates hard-coded `main` (for example Tier 3
+    `test-smart` diffed against `origin/main`), so on an `integ` trunk they
+    compared against the wrong branch and CI didn't trigger on PRs into trunk.
+  autonomous: false
+
+- id: test-tiers-wiring
+  version: 0.5.0
+  title: With test_tiers set, the justfile, CI and nightly run the tiers and the full suite runs somewhere
+  applies_when: config.test_tiers is set
+  severity: high
+  detect: |
+    All of: the justfile defines `test-tier` and every recipe named under
+    `test_tiers.tiers`; `ffflow-ci.yml` gate 2 runs `just test-tier pr`;
+    `.github/workflows/ffflow-merge.yml` and `ffflow-nightly.yml` exist and run
+    `just test-tier merge` / `just test-tier nightly`; every tier appears in
+    `run.merge` or `run.nightly` (or one is `all`). Any miss = gap. A tier that
+    runs only `local` or `pr` is reported as high: that part of the suite runs nowhere.
+  remediate: |
+    Add `test-tier` via `/fff:stack-init` (§4e, from the `justfile` skill's
+    `test-tiers` cartridge), then `/fff:ci-gates` for gate 2 and the merge and
+    nightly workflows. If a tier runs nowhere after merge, ask the user where it
+    should run (`nightly: all` is the simple answer); don't pick for them.
+  autonomous: false
+
+- id: optional-ports-available
+  version: 0.5.0
+  title: New optional ports (tracker, reviewers, fan-out, affected, compliance, deploy, runtime)
+  applies_when: always
+  severity: low
+  detect: |
+    Informational, like `l3-unlocked-all-stacks`. Consider it "present" if
+    `.ffflow/config.yaml` sets any of `tracker`, `code_host`, `affected`,
+    `review`, `fanout`, or `.ffflow/stack.yaml` sets any of `compliance`,
+    `deploy`, `runtime`: the project already knows the ports exist.
+  remediate: |
+    Inform only — write nothing. Absent keys keep 0.4.4 behavior, with one
+    exception to call out: `work-fanout` now serializes tasks that plan to touch
+    the same file (`fanout.same_file: serialize`); `warn` restores the old
+    parallelism. List the keys in one line each, with the skill that documents
+    them: `tracker.*` (`plan-capture`, Tracker protocol), `review.*`
+    (`self-review`, Reviewer port), `fanout.same_file` (`work-fanout`),
+    `affected.adapter` and `test_tiers` (`justfile`), `compliance.*`,
+    `deploy.*`, `runtime.kind` (`justfile` tiers 2 and 3). `compliance.vulns_threshold`
+    takes precedence over the top-level 0.4.4 `vulns_threshold`; don't move it.
   autonomous: true
 ```
