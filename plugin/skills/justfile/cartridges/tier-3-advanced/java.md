@@ -13,7 +13,8 @@ Implements the [Tier 3 production](../tier-3-advanced.md) recipe contract for th
 test-smart:
     #!/usr/bin/env bash
     set -euo pipefail
-    tests=$(just affected | grep '\.java$' | xargs -r -n1 basename | sed 's/\.java$//; s/Test$//; s/$/Test/' | sort -u | paste -sd, -)
+    changed=$(just affected)
+    tests=$(grep '\.java$' <<<"$changed" | xargs -r -n1 basename | sed 's/\.java$//; s/Test$//; s/$/Test/' | sort -u | paste -sd, - || true)
     if [ -z "$tests" ]; then echo "test-smart: no Java changes since the PR base"; exit 0; fi
     mvn -q test -Dtest="$tests" -Dsurefire.failIfNoSpecifiedTests=false
 

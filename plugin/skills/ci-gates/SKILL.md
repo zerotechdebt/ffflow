@@ -200,7 +200,7 @@ jobs:
         with: { fetch-depth: 0 }
       - <stack setup steps>
       - uses: extractions/setup-just@v4
-      - name: Merge test tier
+      - name: Merge test tier         # only when test_tiers.run.merge exists; otherwise drop this step
         if: github.ref == 'refs/heads/<trunk>'
         run: just test-tier merge
       - name: Promotion gate (branches.promotion.requires, on the promoted commit)
@@ -217,8 +217,11 @@ jobs:
       - <stack setup steps>
       - uses: extractions/setup-just@v4
       - <install gitleaks (and syft, where sbom uses it)>
-      - name: Scans with evidence
-        run: just vulns && just licenses && just secrets && just sbom
+      - name: Scans with evidence      # each scanner only when its recipe exists
+        run: |
+          for r in vulns licenses secrets sbom; do
+            if just --summary | tr ' ' '\n' | grep -qx "$r"; then just "$r"; else echo "::notice::no $r recipe; skipped (add it with /fff:stack-init upgrade $r)"; fi
+          done
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -242,6 +245,7 @@ jobs:
 - **The promotion gate runs on the promoted commit.** The `tests` job checks out the tag or the release-branch head, so `branches.promotion.requires` passes on exactly what ships, not on an earlier trunk build. `full-suite` means `just test-tier all` (plain `just test` without tiers); any other entry means `just <name>`.
 - **Approval** (`branches.promotion.approval: required`): for kind `tag`, create a GitHub environment (here `production`) with required reviewers; the `deploy-prod` job waits for them. For kind `merge`, require PR review on `promotion.to` with branch protection. `approval: none`: drop `environment:`. This skill doesn't create environments or protection rules; tell the user what to set.
 - **Evidence.** With `compliance.evidence_dir` set, each scan writes its report under `<evidence_dir>/<tag-or-sha>/` and the job uploads that folder. It records what the scanners found for that commit. It doesn't by itself satisfy SOC 2 or any other framework; say that if asked.
+- **Emit only the steps the config supports.** Write the `Merge test tier` step only when `test_tiers.run.merge` exists; a nightly-only project (every tier in `nightly`) drops it, and the push to trunk runs nothing extra. Never emit a `just test-tier <where>` call for a `run` key the config lacks: in CI `test-tier` fails on an unconfigured tier.
 - **gitleaks and syft** aren't preinstalled on GitHub runners. Install pinned release binaries (see each tool's README); for syft, `anchore/sbom-action/download-syft` also works (check its README for the current major).
 
 ## Security gate on PRs (justfile_maturity ≥ 2)
@@ -259,13 +263,16 @@ Add to `ffflow-ci.yml`. No evidence on PRs: the scans gate the merge, and the me
       - <install gitleaks>
       - name: Vulnerabilities
         run: just vulns
-      - name: Licences
-        run: just licenses
-      - name: Secrets
-        run: just secrets
+      - name: Licences (licenses, or 0.4.4's lic; skipped when neither exists)
+        run: |
+          if just --summary | tr ' ' '\n' | grep -qx licenses; then just licenses
+          elif just --summary | tr ' ' '\n' | grep -qx lic; then just lic
+          else echo "::notice::no licenses recipe; licence check skipped (add it with /fff:stack-init upgrade licenses)"; fi
+      - name: Secrets (skipped when the recipe doesn't exist)
+        run: if just --summary | tr ' ' '\n' | grep -qx secrets; then just secrets; else echo "::notice::no secrets recipe; secret scan skipped (add it with /fff:stack-init upgrade secrets)"; fi
 ```
 
-Projects whose justfile predates 0.5.0 may only have `lic`; `licenses` is the name now, and `lic` stays as an alias.
+Projects whose justfile predates 0.5.0 may have `lic` and no `secrets`. The guards keep this gate green on such a justfile and say what was skipped; `licenses` is the name now, `lic` stays as an alias, and the `licenses-recipe` migration adds both.
 
 ## Template additions (L2)
 

@@ -125,7 +125,9 @@ def issue_ref_pattern(path):
 
 _NAME = re.compile(r"^[a-z0-9][a-z0-9-]*(/[a-z0-9][a-z0-9-]*)*$")
 _TYPE = re.compile(r"^[a-z][a-z0-9-]*$")
-_CMP = re.compile(r"^(>=|<=|>|<|=)?(\d+)\.(\d+)\.(\d+)$")
+_SEMVER = r"(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z.-]+)?"
+_CMP = re.compile(r"^(>=|<=|>|<|=)?" + _SEMVER + "$")
+_VERSION = re.compile("^" + _SEMVER + "$")
 _RECIPE = re.compile(r"^@?([A-Za-z_][A-Za-z0-9_-]*)(?:\s+[^:]*?)?:(?!=)")
 
 
@@ -173,20 +175,31 @@ def parse_manifest(text):
     return fields, "\n".join(lines[end + 1:]), problems
 
 
+def _key(x, y, z, pre):
+    """Semver precedence: a pre-release sorts before its release; identifiers compare numerically
+    when numeric, else lexically, numeric before alphanumeric; build metadata is ignored."""
+    ids = tuple((0, int(i), "") if i.isdigit() else (1, 0, i) for i in pre.split(".")) if pre else ()
+    return (int(x), int(y), int(z), 0 if pre else 1, ids)
+
+
 def parse_range(spec):
-    """Return a list of (op, (x, y, z)), or None if the range doesn't parse."""
+    """Return a list of (op, version key), or None if the range doesn't parse. Bounds may carry
+    a semver pre-release (`>=0.5.0-rc1`)."""
     parts = spec.split()
     out = []
     for part in parts:
         m = _CMP.match(part)
         if not m:
             return None
-        out.append((m.group(1) or "=", tuple(int(g) for g in m.groups()[1:])))
+        out.append((m.group(1) or "=", _key(*m.groups()[1:])))
     return out or None
 
 
 def in_range(version, spec):
-    v = tuple(int(x) for x in version.split(".")[:3])
+    m = _VERSION.match(version.strip())
+    if not m:
+        raise ValueError(f"not a semver version: {version!r}")
+    v = _key(*m.groups())
     ops = {">=": v.__ge__, "<=": v.__le__, ">": v.__gt__, "<": v.__lt__, "=": v.__eq__}
     return all(ops[op](bound) for op, bound in parse_range(spec))
 

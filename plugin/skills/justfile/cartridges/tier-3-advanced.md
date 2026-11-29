@@ -76,23 +76,25 @@ The Dockerfile does the language build (`uv build`, `pnpm build`, `mvn package`)
 
 ### Guard
 
-Every target's `deploy` depends on this guard. It refuses an environment not listed in `deploy.environments` and makes production explicit. Needs `_yaml` from the `justfile` skill's Ports section.
+Every target's `deploy` depends on this guard. It refuses a malformed environment name, refuses one not listed in `deploy.environments` (exact match, flow or block list), and makes production explicit. Needs `set positional-arguments` and `_yaml` from the `justfile` skill's Ports section; target bodies read the environment as `"$1"`, never `{{ENV}}`.
 
 ```just
 # Refuse environments not in deploy.environments; production needs typed confirmation (or DEPLOY_CONFIRM in CI)
 _deploy-guard ENV:
     #!/usr/bin/env bash
     set -euo pipefail
-    envs=$(just _yaml .ffflow/stack.yaml deploy.environments | tr -d '[]' | tr ',' ' ' | tr -s ' ')
-    if [ -n "$envs" ] && ! printf ' %s ' $envs | grep -q " {{ENV}} "; then
-        echo "deploy: unknown environment '{{ENV}}' (deploy.environments: $envs)" >&2; exit 2
+    env=$1
+    [[ $env =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || { echo "deploy: invalid environment name '$env'" >&2; exit 2; }
+    envs=$(just _yaml .ffflow/stack.yaml deploy.environments list)
+    if [ -n "$envs" ] && ! grep -qxF -- "$env" <<<"$envs"; then
+        echo "deploy: unknown environment '$env' (deploy.environments: $(paste -sd' ' - <<<"$envs"))" >&2; exit 2
     fi
-    case "{{ENV}}" in
+    case "$env" in
       prod|production)
-        [ "${DEPLOY_CONFIRM:-}" = "deploy to {{ENV}}" ] && exit 0
-        [ -t 0 ] || { echo "deploy: {{ENV}} needs DEPLOY_CONFIRM='deploy to {{ENV}}' when not interactive" >&2; exit 1; }
-        read -r -p "Type 'deploy to {{ENV}}' to continue: " confirm
-        [ "$confirm" = "deploy to {{ENV}}" ] || { echo "Aborted." >&2; exit 1; } ;;
+        [ "${DEPLOY_CONFIRM:-}" = "deploy to $env" ] && exit 0
+        [ -t 0 ] || { echo "deploy: $env needs DEPLOY_CONFIRM='deploy to $env' when not interactive" >&2; exit 1; }
+        read -r -p "Type 'deploy to $env' to continue: " confirm
+        [ "$confirm" = "deploy to $env" ] || { echo "Aborted." >&2; exit 1; } ;;
     esac
 ```
 
@@ -115,7 +117,7 @@ Either way, the promoted commit then runs the gates in `promotion.requires` (see
 promote VERSION='':
     #!/usr/bin/env bash
     set -euo pipefail
-    cfg=.ffflow/config.yaml
+    cfg=.ffflow/config.yaml version=$1
     kind=$(just _yaml $cfg branches.promotion.kind); kind=${kind:-none}
     trunk=$(just _yaml $cfg branches.trunk); trunk=${trunk:-main}
     case "$kind" in
@@ -128,12 +130,13 @@ promote VERSION='':
           --body "Promotion. Gates on the promoted commit: $(just _yaml $cfg branches.promotion.requires)" ;;
       tag)
         pat=$(just _yaml $cfg branches.promotion.tag_pattern); pat=${pat:-v*}
-        [ -n "{{VERSION}}" ] || { echo "promote: tag promotion needs a version, e.g. just promote v1.2.3" >&2; exit 2; }
-        case "{{VERSION}}" in $pat) ;; *) echo "promote: {{VERSION}} doesn't match tag_pattern $pat" >&2; exit 2 ;; esac
-        echo "promotion: tag {{VERSION}} on origin/$trunk (from $cfg)" >&2
+        [ -n "$version" ] || { echo "promote: tag promotion needs a version, e.g. just promote v1.2.3" >&2; exit 2; }
+        git check-ref-format "refs/tags/$version" && [[ $version != -* ]] || { echo "promote: '$version' isn't a valid tag name" >&2; exit 2; }
+        case "$version" in $pat) ;; *) echo "promote: $version doesn't match tag_pattern $pat" >&2; exit 2 ;; esac
+        echo "promotion: tag $version on origin/$trunk (from $cfg)" >&2
         git fetch -q origin "$trunk"
-        git tag -a "{{VERSION}}" -m "Promote {{VERSION}}" "origin/$trunk"
-        git push origin "{{VERSION}}" ;;
+        git tag -a "$version" -m "Promote $version" "origin/$trunk"
+        git push origin "refs/tags/$version" ;;
       *) echo "promote: unknown branches.promotion.kind '$kind'" >&2; exit 2 ;;
     esac
 ```

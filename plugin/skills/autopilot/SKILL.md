@@ -96,6 +96,7 @@ Even in autopilot, hard interrupts apply:
 - The wrapped skill's `Plan Mode discipline` clause is respected — autopilot doesn't bypass it.
 - Skill hard gates (e.g., `plan-breakdown` refusing if `?` markers exist) are honored — autopilot resumes `plan-chat` to resolve decisions first.
 - PR-checkpoint protocol in `work-issue` / `work-fanout` is honored — autopilot pauses, but auto-confirms unless `--ask-on pr-checkpoint` is set.
+- `--followup` review comments (`work-issue` F3/F4, `work-epic` Step 8): outside or bot comments and design-level `ask` items always wait for the user. Autopilot never answers them on the user's behalf.
 
 ## End-of-run report
 

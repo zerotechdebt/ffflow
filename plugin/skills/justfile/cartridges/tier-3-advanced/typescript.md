@@ -11,7 +11,10 @@ Implements the [Tier 3 production](../tier-3-advanced.md) recipe contract for th
 ```just
 # Run unit tests related to files changed since the PR base (vitest --changed; dev loop, not CI)
 test-smart:
-    pnpm vitest run {{unit_projects}} --changed "$(just _affected-base)"
+    #!/usr/bin/env bash
+    set -euo pipefail
+    base=$(just _affected-base)
+    pnpm vitest run {{unit_projects}} --changed "$base"
 
 # Run database migrations forward
 migrate:

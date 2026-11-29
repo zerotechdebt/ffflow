@@ -14,12 +14,14 @@ date, so a given commit always gives the same answer.
 
 Scope: the entry's `scope` globs (git `:(glob)` pathspecs, relative to the project
 root), else the directory holding the CLAUDE.md. A stamp naming a commit that does
-not exist (lost to a squash or rebase) is stale.
+not exist (lost to a squash or rebase) falls back to the entry's `date`: drift is
+then the commits touching the scope since that date. With no usable `date`, the
+entry is a warning (not stale, exit unaffected): re-stamp it.
 
 Read-only: runs `git rev-parse`, `git cat-file` and `git log`, and reads files. Writes
 nothing. stdlib only.
 
-Exit codes: 0 all fresh (or nothing registered), 1 stale docs found,
+Exit codes: 0 all fresh or warnings only (or nothing registered), 1 stale docs found,
 2 cannot run (unparseable audit.yaml, not a git repo, bad arguments).
 
 Usage: python3 doc_staleness.py [--root DIR] [--audit-file PATH]
@@ -225,18 +227,44 @@ def scope_pathspecs(doc, entry):
     return specs + [":(exclude,glob)**/CLAUDE.md"]
 
 
+def parse_stamp_date(value):
+    """Epoch seconds for an audit.yaml `date` (YYYY-MM-DD or ISO 8601; naive means UTC), else None."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    if text.endswith(("Z", "z")):
+        text = text[:-1] + "+00:00"
+    try:
+        when = _dt.datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=_dt.timezone.utc)
+    return int(when.timestamp())
+
+
 def check_doc(root, doc, entry, head_time, max_commits, max_days):
     commit = str(entry["commit"])
     result = {"file": doc, "commit": commit, "scope": entry.get("scope")}
+    specs = scope_pathspecs(doc, entry)
     rc, _ = git(root, "cat-file", "-e", f"{commit}^{{commit}}")
-    if rc != 0:
-        result.update(status="stale", reason="stamped commit not found (re-stamp after squash or rebase)",
-                      commits=None, days=None)
-        return result
-    rc, out = git(root, "log", "--format=%H %ct", f"{commit}..HEAD", "--", *scope_pathspecs(doc, entry))
-    if rc != 0:
-        raise RuntimeError(f"git log failed for {doc}")
-    times = [int(line.split()[1]) for line in out.splitlines() if line.strip()]
+    if rc == 0:
+        rc, out = git(root, "log", "--format=%H %ct", f"{commit}..HEAD", "--", *specs)
+        if rc != 0:
+            raise RuntimeError(f"git log failed for {doc}")
+        times = [int(line.split()[1]) for line in out.splitlines() if line.strip()]
+    else:
+        since = parse_stamp_date(entry.get("date"))
+        if since is None:
+            result.update(status="warning", commits=None, days=None,
+                          reason="stamped commit not found and no usable date; re-stamp after squash or rebase")
+            return result
+        rc, out = git(root, "log", "--format=%H %ct", "HEAD", "--", *specs)
+        if rc != 0:
+            raise RuntimeError(f"git log failed for {doc}")
+        times = [int(line.split()[1]) for line in out.splitlines() if line.strip()]
+        times = [t for t in times if t > since]
+        result["basis"] = "date"
     days = (head_time - min(times)) // 86400 if times else 0
     result.update(commits=len(times), days=days)
     reasons = []
@@ -244,6 +272,8 @@ def check_doc(root, doc, entry, head_time, max_commits, max_days):
         reasons.append(f"{len(times)} commits touched scope (limit {max_commits})")
     if times and days > max_days:
         reasons.append(f"drift unvalidated for {days} days (limit {max_days})")
+    if reasons and result.get("basis") == "date":
+        reasons.append(f"stamped commit not found, so counted since date {entry.get('date')}")
     result["status"] = "stale" if reasons else "fresh"
     result["reason"] = "; ".join(reasons) if reasons else None
     return result
@@ -303,6 +333,7 @@ def main(argv=None):
         return fail(str(e))
     unregistered = find_unregistered(root, set(files))
     stale = [d for d in docs if d["status"] == "stale"]
+    warned = [d for d in docs if d["status"] == "warning"]
 
     if args.json:
         print(json.dumps({
@@ -315,9 +346,12 @@ def main(argv=None):
     else:
         for d in stale:
             print(f"STALE {d['file']}: {d['reason']}")
+        for d in warned:
+            print(f"WARN {d['file']}: {d['reason']}")
         for u in unregistered:
             print(f"note: {u} is not registered in audit.yaml (run /fff:audit --type claude-md)")
-        print(f"check-docs: {len(stale)} stale, {len(docs) - len(stale)} fresh, {len(unregistered)} unregistered")
+        fresh = len(docs) - len(stale) - len(warned)
+        print(f"check-docs: {len(stale)} stale, {fresh} fresh, {len(warned)} warning, {len(unregistered)} unregistered")
     return 1 if stale else 0
 
 

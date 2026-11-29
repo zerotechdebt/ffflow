@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
 """Same-file guard for work-fanout. stdlib only; reads JSON on stdin, writes JSON on stdout.
 
-    same_file.py plan   < {"tasks": [{"id": "101", "body": "<issue body>", "depends_on": ["100"]}]}
-    same_file.py actual < {"changed": {"101": ["src/a.py"], "102": ["src/a.py"]}}
+    same_file.py plan   < plan.json    # {"tasks": [{"id": "101", "body": "<issue body>", "depends_on": ["100"]}]}
+    same_file.py actual < actual.json  # {"changed": {"101": ["src/a.py"], "102": ["src/a.py"]}}
+
+Pass the JSON as a file on stdin (`< file`); never paste issue text into a shell command.
 
 `plan` pulls each task's planned files from its scope sections (plan-breakdown's
 `## Behavioral scope` / `## Implementation scope`), finds pairs that overlap, and
-returns the extra dependencies that serialize them plus the resulting waves.
+returns the dependencies that would serialize them (`added_deps`) plus the
+resulting waves. Whether to apply them is the caller's choice (work-fanout's
+`fanout.same_file`; absent, it only flags overlaps and offers to serialize).
+A bare basename (`__init__.py`) matched against a path in some directory is a
+guess, so it lands in `warnings`, never in `overlaps`/`added_deps`.
 `actual` finds collisions between the files each worktree really changed.
 """
 import fnmatch
@@ -19,6 +25,7 @@ _HEADING = re.compile(r"^#{2,6}\s+(.*)$")
 _SPAN = re.compile(r"`([^`\n]+)`")
 _EXT = re.compile(r"\.[A-Za-z0-9]+$")
 _GLOB = set("*?[")
+_VERSION = re.compile(r"^v?\d+(\.\d+)+([-+][0-9A-Za-z.-]+)?$")
 
 
 def _clean(token):
@@ -34,6 +41,8 @@ def _is_path(token):
     if not token or any(c.isspace() for c in token) or "://" in token:
         return False
     if token[0] in "@#-$<":
+        return False
+    if _VERSION.match(token):
         return False
     return "/" in token or bool(_EXT.search(token))
 
@@ -58,28 +67,46 @@ def planned_files(body):
     return files
 
 
-def paths_overlap(p, q):
+def _bare(p):
+    return "/" not in p and not _GLOB & set(p)
+
+
+def overlap_kind(p, q):
+    """`"conflict"`, `"maybe"` (a bare basename against a path with that basename), or None.
+
+    Identical names conflict, including two bare basenames (the plan gives no
+    directory, so assume the same file). A bare name against `dir/name` only might.
+    """
     if p == q:
-        return True
+        return "conflict"
     for a, b in ((p, q), (q, p)):
         if a.endswith("/") and b.startswith(a):
-            return True
+            return "conflict"
         if _GLOB & set(a) and fnmatch.fnmatchcase(b, a):
-            return True
-        if "/" not in a and not _GLOB & set(a) and posixpath.basename(b.rstrip("/")) == a:
-            return True
-    return False
+            return "conflict"
+    for a, b in ((p, q), (q, p)):
+        if _bare(a) and not _bare(b) and posixpath.basename(b.rstrip("/")) == a:
+            return "maybe"
+    return None
 
 
-def shared(files_a, files_b):
+def paths_overlap(p, q):
+    return overlap_kind(p, q) == "conflict"
+
+
+def _shared(files_a, files_b, kind):
     out = []
     for p in files_a:
         for q in files_b:
-            if paths_overlap(p, q):
+            if overlap_kind(p, q) == kind:
                 name = p if len(p) >= len(q) else q
                 if name not in out:
                     out.append(name)
     return out
+
+
+def shared(files_a, files_b):
+    return _shared(files_a, files_b, "conflict")
 
 
 def _order(ids, deps):
@@ -118,12 +145,16 @@ def _reaches(deps, start, target):
 
 def plan(tasks):
     ids = [str(t["id"]) for t in tasks]
-    deps = {str(t["id"]): [str(d) for d in t.get("depends_on", [])] for t in tasks}
-    files = {str(t["id"]): planned_files(t.get("body", "")) for t in tasks}
+    deps = {str(t["id"]): [str(d) for d in (t.get("depends_on") or [])] for t in tasks}
+    files = {str(t["id"]): planned_files(t.get("body") or "") for t in tasks}
     order = _order(ids, deps)
-    overlaps, added = [], []
+    overlaps, added, warnings = [], [], []
     for i, a in enumerate(order):
         for b in order[i + 1:]:
+            maybe = _shared(files[a], files[b], "maybe")
+            if maybe:
+                warnings.append({"a": a, "b": b, "files": maybe,
+                                 "reason": "bare file name; the plans may mean different directories"})
             common = shared(files[a], files[b])
             if not common:
                 continue
@@ -140,6 +171,7 @@ def plan(tasks):
         "unscoped": [n for n in ids if not files[n]],
         "overlaps": overlaps,
         "added_deps": added,
+        "warnings": warnings,
         "waves": waves,
     }
 
@@ -149,7 +181,7 @@ def actual(changed):
     out = []
     for i, a in enumerate(ids):
         for b in ids[i + 1:]:
-            common = sorted(set(changed[a]) & set(changed[b]))
+            common = sorted(set(changed[a] or []) & set(changed[b] or []))
             if common:
                 out.append({"a": a, "b": b, "files": common})
     return {"collisions": out}

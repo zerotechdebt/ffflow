@@ -38,7 +38,10 @@ PR_BRANCH = re.compile(r"(?:^|/)(?:epic|issue)[-/]?(\d+)\b")
 PR_EPIC_BRANCH = re.compile(r"^epic/(\d+)$")  # integration-surface §4: the one promised epic link
 PR_CLOSES = re.compile(r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)")
 PR_TITLE_EPIC = re.compile(r"(?i)\bepic\s+#?(\d+)")
-INCREMENT_ID = re.compile(r"\bI-[1-9]\d*\b")
+# An increment reference in `Delivers:` / `Defers:`: `I-2`, `refunds:I-2`, or a range `I-1..I-3`,
+# `I-1–I-3`, `I-1-I-3` (also qualified: `refunds:I-1..I-3`). A qualifier is a PRD slug.
+INCREMENT_REF = re.compile(
+    r"(?<![\w-])(?:([a-z0-9][\w.-]*):)?I-([1-9]\d*)(?:[ \t]*(?:\.\.|[–—-])[ \t]*(?:\1:)?I-([1-9]\d*))?\b")
 # `Defers: I-4, I-5 (reason)` in a roadmap's decisions.md: increments the roadmap chose not to deliver.
 DEFERS_LINE = re.compile(r"(?im)^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?Defers:(?:\*\*)?[ \t]*(.+?)[ \t]*$")
 
@@ -115,11 +118,25 @@ def _title(text: str) -> str | None:
     return re.sub(r"^(?:Plan|Roadmap):\s*", "", m.group(1))
 
 
+def parse_increment_refs(text: str) -> list[str]:
+    """Increment references in order: `I-2` or `<prd-slug>:I-2`, ranges expanded (`I-1..I-3` -> I-1, I-2, I-3).
+    A backwards range (`I-3..I-1`) is expanded the same way."""
+    out = []
+    for m in INCREMENT_REF.finditer(text):
+        prefix = f"{m.group(1)}:" if m.group(1) else ""
+        a = int(m.group(2))
+        b = int(m.group(3)) if m.group(3) else a
+        lo, hi = min(a, b), max(a, b)
+        out += [f"{prefix}I-{n}" for n in range(lo, hi + 1)]
+    return list(dict.fromkeys(out))
+
+
 def parse_delivers(text: str | None) -> list[str] | None:
-    """`Delivers:` text -> PRD increment IDs in order; [] for `none` (enabling work); None when unstated."""
-    if text is None:
+    """`Delivers:` text -> PRD increment refs in order; [] for `none` (enabling work); None when unstated
+    or still the template's `<…>` placeholder."""
+    if text is None or re.search(r"<[^<>]*>", text):
         return None
-    return list(dict.fromkeys(INCREMENT_ID.findall(text)))
+    return parse_increment_refs(text)
 
 
 def parse_phase(number: int, path: str, text: str) -> dict:
@@ -157,7 +174,7 @@ def parse_root(slug: str, files: dict[str, str]) -> dict:
             phases.append(parse_phase(int(m.group(1)), f"{ROADMAP_DIR}/{slug}/{rel}", text))
     phases.sort(key=lambda p: p["number"])
     epics, tasks, external = parse_captured(head)
-    defers = [i for m in DEFERS_LINE.finditer(files.get("decisions.md", "")) for i in INCREMENT_ID.findall(m.group(1))]
+    defers = [i for m in DEFERS_LINE.finditer(files.get("decisions.md", "")) for i in parse_increment_refs(m.group(1))]
     return {
         "slug": slug,
         "kind": "roadmap" if head_name == "roadmap.md" else "plan" if head_name else "unknown",
@@ -373,17 +390,39 @@ def link_increments(prds: list[dict], roots: dict[str, dict], findings: list) ->
     (nothing delivers it) · unlinked (citing roadmaps record no `Delivers:` at all, so it can't be told).
     """
     by_slug = {p["slug"]: p for p in prds}
+    resolved = {}   # (root slug, phase number) -> {(prd slug, increment id)}
+    deferred = {}   # root slug -> {(prd slug, increment id)}
+
+    def resolve(ref, mine, subject, where, field):
+        """A ref -> the (prd slug, id) pairs it names in this root's PRDs; findings for unknown or ambiguous refs."""
+        slug, _, inc = ref.rpartition(":")
+        pool = [p for p in mine if p["slug"] == slug] if slug else mine
+        hits = [(p["slug"], inc) for p in pool if inc in {i["id"] for i in p["increments"] if i["id"]}]
+        if len(hits) == 1:
+            return hits
+        if len(hits) > 1:
+            _finding(findings, "delivers-ambiguous-increment", "warn", subject,
+                     f"{where} says {field}: {ref}, but {', '.join(h[0] for h in hits)} all have {inc}; "
+                     f"qualify it as <prd-slug>:{inc}, e.g. {hits[0][0]}:{inc} (counted for none of them)")
+        elif field == "Delivers":
+            if slug and slug not in {p["slug"] for p in mine}:
+                why = f"the roadmap's Source: names no PRD {slug}"
+            elif pool:
+                why = f"{', '.join(p['slug'] for p in pool)} has no {inc}"
+            else:
+                why = "the roadmap's Source: names no PRD"
+            _finding(findings, "delivers-unknown-increment", "warn", subject, f"{where} says {field}: {ref}, but {why}")
+        return []
+
     for root in roots.values():
         mine = [by_slug[s] for s in root.get("prds", []) if s in by_slug]
-        known = {i["id"] for p in mine for i in p["increments"] if i["id"]}
         for ph in root["phases"]:
-            for inc in ph.get("delivers") or []:
-                if inc not in known:
-                    why = (f"{', '.join(p['slug'] for p in mine)} has no {inc}" if mine
-                           else "the roadmap's Source: names no PRD")
-                    _finding(findings, "delivers-unknown-increment", "warn",
-                             {"type": "phase", "slug": root["slug"], "phase": ph["number"]},
-                             f"{ph['path']} says Delivers: {inc}, but {why}")
+            subject = {"type": "phase", "slug": root["slug"], "phase": ph["number"]}
+            resolved[(root["slug"], ph["number"])] = {
+                h for ref in ph.get("delivers") or [] for h in resolve(ref, mine, subject, ph["path"], "Delivers")}
+        deferred[root["slug"]] = {
+            h for ref in root.get("defers", [])
+            for h in resolve(ref, mine, {"type": "root", "slug": root["slug"]}, f"{root['path']}decisions.md", "Defers")}
     for p in prds:
         cited = [roots[s] for s in p["roots"] if s in roots]
         linked = any(ph.get("delivers") is not None for r in cited for ph in r["phases"])
@@ -401,9 +440,11 @@ def link_increments(prds: list[dict], roots: dict[str, dict], findings: list) ->
                      f"{', '.join(r['slug'] for r in cited)} cites PRD {p['slug']} but no phase says which "
                      "increments it delivers (add Delivers: I-n, or Delivers: none, to each phase file)")
         for i in p["increments"]:
+            key = (p["slug"], i["id"])
             i["delivered_by"] = [{"root": r["slug"], "phase": ph["number"], "status": ph["status"]}
-                                 for r in cited for ph in r["phases"] if i["id"] and i["id"] in (ph.get("delivers") or [])]
-            i["deferred_by"] = [r["slug"] for r in cited if i["id"] and i["id"] in r.get("defers", [])]
+                                 for r in cited for ph in r["phases"]
+                                 if i["id"] and key in resolved.get((r["slug"], ph["number"]), ())]
+            i["deferred_by"] = [r["slug"] for r in cited if i["id"] and key in deferred.get(r["slug"], ())]
             sts = [d["status"] for d in i["delivered_by"]]
             if cited and not linked:
                 i["status"] = "unlinked"

@@ -68,6 +68,8 @@ transports: [cli, rest, mcp]
 
 ## Verbs
 
+**Text goes through files.** Titles, bodies and comments carry plan, issue and review text, which can hold backticks, `$(…)` and quotes. Write each to a temp file with the Write tool. On the cli transport pass it as `"$(cat <file>)"` (command-substitution output isn't re-parsed) or the CLI's file flag if it has one (check the tool's docs); on rest and mcp, put it in the JSON payload or tool argument, never in a shell string. The `"<…>"` placeholders below mean that.
+
 REST paths below are API v3. v3 takes descriptions and comment bodies as Atlassian Document Format; v2 (`/rest/api/2/...`) takes plain text. Translate at the boundary.
 
 ### create-epic

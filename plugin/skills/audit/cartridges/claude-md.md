@@ -43,7 +43,7 @@ auditors:
 
 - **Recipe:** `check-docs`.
 - **Checks:** drift on every CLAUDE.md registered under `auditors.claude-md.files`. Script: `scripts/doc_staleness.py` beside the audit skill (stdlib Python 3, read-only, runs only `git` reads).
-- **Rule:** count commits since the entry's `commit` that touched its `scope` (git `:(glob)` pathspecs; no scope → the CLAUDE.md's directory). Edits to CLAUDE.md files don't count. Stale when the count exceeds `--max-commits` (default 5) or the oldest drifting commit is more than `--max-days` (default 30) older than HEAD. No drift → fresh at any age; age alone is the judgement audit's `max_age_days`. A stamp naming a missing commit (squash, rebase) is stale.
+- **Rule:** count commits since the entry's `commit` that touched its `scope` (git `:(glob)` pathspecs; no scope → the CLAUDE.md's directory). Edits to CLAUDE.md files don't count. Stale when the count exceeds `--max-commits` (default 5) or the oldest drifting commit is more than `--max-days` (default 30) older than HEAD. No drift → fresh at any age; age alone is the judgement audit's `max_age_days`. A stamp naming a missing commit (squash, rebase) counts drift since the entry's `date` instead; with no `date`, it's a warning, not stale, and the check still passes. Re-stamp it.
 - **Exit codes:** `0` fresh, or no `audit.yaml`; `1` stale docs, listed one per line (`STALE <file>: <reason>`); `2` couldn't run (unparseable `audit.yaml`, not a git repo). `--json` prints `{status, docs[], unregistered[]}`. Unregistered CLAUDE.md files are listed as notes and never fail: first registration needs a read.
 - **Enabled when:** the recipe exists and the script is vendored at `.ffflow/bin/doc_staleness.py`.
 

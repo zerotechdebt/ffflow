@@ -127,21 +127,42 @@ Some recipes vary by project along a named dimension, a **port**. The project pi
 
 **Say when config overrides a default.** A recipe that uses a config value instead of its default prints one line to stderr naming the value and its file, for example `branch model: pr_base=integ (from .ffflow/config.yaml)`. Stdout stays clean for callers that parse it.
 
-**Reading config.** Port recipes read `.ffflow/*.yaml` with this private helper (stdlib-free; `awk` only). It walks block mappings by indentation and returns a leaf's value as written: a scalar, or a flow list or map (`[unit, integration]`, `{ deny: [GPL-3.0] }`) for the caller to split. It doesn't read block lists (`- unit`) or keys nested inside a flow map, so write port config as block mappings with flow-style leaves, as the cartridges show. Include it once per justfile.
+**Arguments are positional.** Port recipes read their arguments as `"$1"`, `"$2"`, `"$@"`, never as `{{ARG}}` inside shell: just pastes `{{…}}` into the script text before the shell parses it, so `just deploy 'x$(touch P)'` would run the substitution. Put this once at the top of the justfile:
 
 ```just
-# Print the value at a dotted PATH in a .ffflow YAML file (MODE=keys: the mapping's child keys); nothing when absent
+set positional-arguments
+```
+
+Use `{{…}}` only for values the justfile itself fixes (a variable such as `runtime_ports`, or `vulns_threshold`, which is whitelisted).
+
+**Reading config.** Port recipes read `.ffflow/*.yaml` with this private helper (stdlib-free; `awk` only). It walks block mappings by indentation. `value` mode returns a leaf as written (a scalar, or a flow list such as `[unit, integration]`); `keys` returns a mapping's child keys; `list` returns a list's items one per line, unquoted, from either a flow list or a block list (`- unit`). Write mappings in block style: a flow map (`promotion: { kind: none }`) on the path to the key being read fails with `flow-style maps aren't supported for <key>; use block style`. Include it once per justfile.
+
+```just
+# Print the value at a dotted PATH in a .ffflow YAML file (MODE=keys: child keys; MODE=list: list items, one per line); nothing when absent
 _yaml FILE PATH MODE='value':
-    @test -f "{{FILE}}" && awk -v want="{{PATH}}" -v mode="{{MODE}}" -v q="'" ' \
-        /^[[:space:]]*(#|-|$)/ { next } \
-        { ind = match($0, /[^ ]/) - 1; line = substr($0, ind + 1); c = index(line, ":"); if (c == 0) next; \
-          key = substr(line, 1, c - 1); val = substr(line, c + 1); \
-          while (n > 0 && ids[n] >= ind) n--; n++; ids[n] = ind; ks[n] = key; \
-          p = ks[1]; for (i = 2; i <= n; i++) p = p "." ks[i]; \
-          sub(/^[ \t]+/, "", val); sub(/[ \t]+#.*$/, "", val); sub(/[ \t]+$/, "", val); \
-          gsub("^[\"" q "]|[\"" q "]$", "", val); \
-          if (mode == "keys") { if (p == want "." key) print key; next } \
-          if (p == want) { print val; exit } }' "{{FILE}}" || true
+    #!/usr/bin/env bash
+    [ -f "$1" ] || exit 0
+    awk -v want="$2" -v mode="$3" -v q="'" '
+      function unq(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+#.*$/, "", s); sub(/[ \t]+$/, "", s); gsub("^[\"" q "]|[\"" q "]$", "", s); return s }
+      function items(v,   k, a, i) {
+        if (v !~ /^\[/) { if (v != "") print v; return }
+        gsub(/^\[|\]$/, "", v); k = split(v, a, ",")
+        for (i = 1; i <= k; i++) { a[i] = unq(a[i]); if (a[i] != "") print a[i] }
+      }
+      coll && /^[[:space:]]*(#|$)/ { next }
+      coll { ind = match($0, /[^ ]/) - 1
+             if (ind >= cind && substr($0, ind + 1, 1) == "-") { items(unq(substr($0, ind + 2))); next }
+             exit }
+      /^[[:space:]]*(#|-|$)/ { next }
+      { ind = match($0, /[^ ]/) - 1; line = substr($0, ind + 1); c = index(line, ":"); if (c == 0) next
+        key = substr(line, 1, c - 1); val = unq(substr(line, c + 1))
+        while (n > 0 && ids[n] >= ind) n--; n++; ids[n] = ind; ks[n] = key
+        p = ks[1]; for (i = 2; i <= n; i++) p = p "." ks[i]
+        if (val ~ /^\{/ && (p == want || index(want, p ".") == 1)) {
+          printf "%s: flow-style maps aren%st supported for %s; use block style\n", FILENAME, q, p > "/dev/stderr"; bad = 3; exit }
+        if (mode == "keys") { if (p == want "." key) print key; next }
+        if (p == want) { if (mode != "list") { print val; exit } if (val != "") { items(val); exit } coll = 1; cind = ind } }
+      END { exit bad }' "$1"
 
 # Print the PR base branch: branches.pr_base, else branches.trunk, else main
 _pr_base:

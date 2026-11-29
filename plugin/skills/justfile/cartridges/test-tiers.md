@@ -18,35 +18,45 @@ test_tiers:
   tiers:                         # tier name → the recipe that runs it
     unit: test
     integration: integration-test
-    e2e: test-e2e
-  run:                           # where each tier runs: a flow list, or `all`
+    e2e: e2e-test
+  run:                           # where each tier runs: a list, or `all`
     local: [unit]
     pr: [unit, integration]
     merge: [unit, integration, e2e]
     nightly: all
 ```
 
-Tier names are the project's. Each maps to an ordinary recipe, often one that already exists (`test`, Tier 1's `integration-test`). Write lists in flow style (`[a, b]`); the `_yaml` helper doesn't read block lists.
+Tier names are the project's. Each maps to an ordinary recipe, often one that already exists (`test`, Tier 1's `integration-test`). Lists may be flow (`[a, b]`) or block (`- a`); mappings must be block style.
+
+Every `run` key is optional. A project with no `merge` tier (nightly-only, say) simply leaves it out: `ci-gates` then emits no merge-workflow test step.
 
 **Absent `test_tiers` means today's behavior:** `test-tier` runs `test` wherever it's called, and CI runs the full `test` on every PR.
 
 ## Recipe
 
-Needs the `_yaml` helper from the `justfile` skill's Ports section.
+Needs `set positional-arguments` and the `_yaml` helper from the `justfile` skill's Ports section.
 
 ```just
 # Run test tier TIER (local | pr | merge | nightly | all) per test_tiers in .ffflow/config.yaml; plain `test` when unset
 test-tier TIER:
     #!/usr/bin/env bash
     set -euo pipefail
-    cfg=.ffflow/config.yaml
+    cfg=.ffflow/config.yaml tier=$1
     if ! grep -qs '^test_tiers:' "$cfg"; then just test; exit 0; fi
-    sel=all; [ "{{TIER}}" = all ] || sel=$(just _yaml "$cfg" "test_tiers.run.{{TIER}}")
-    [ -n "$sel" ] || { echo "test-tier: no test_tiers.run.{{TIER}} in $cfg" >&2; exit 2; }
-    if [ "$sel" = all ]; then names=$(just _yaml "$cfg" test_tiers.tiers keys); else names=$(echo "$sel" | tr -d '[] ' | tr ',' '\n'); fi
+    if [ "$tier" = all ]; then names=$(just _yaml "$cfg" test_tiers.tiers keys)
+    else
+        if ! just _yaml "$cfg" test_tiers.run keys | grep -qxF -- "$tier"; then
+            have=$(just _yaml "$cfg" test_tiers.run keys | paste -sd' ' -)
+            echo "test-tier: '$tier' isn't configured: $cfg has no test_tiers.run.$tier (configured: ${have:-none}, plus all)" >&2
+            [ -z "${CI:-}" ] || exit 2   # CI asked for a tier that doesn't exist
+            echo "test-tier: running plain 'just test' instead" >&2; just test; exit 0
+        fi
+        if [ "$(just _yaml "$cfg" "test_tiers.run.$tier")" = all ]; then names=$(just _yaml "$cfg" test_tiers.tiers keys)
+        else names=$(just _yaml "$cfg" "test_tiers.run.$tier" list); fi
+    fi
     names=$(echo $names)
-    [ -n "$names" ] || { echo "test-tier: tier {{TIER}} selects nothing" >&2; exit 2; }
-    echo "test tiers: {{TIER}} runs ${names// /, } (from $cfg)" >&2
+    [ -n "$names" ] || { echo "test-tier: tier '$tier' selects nothing" >&2; exit 2; }
+    echo "test tiers: $tier runs ${names// /, } (from $cfg)" >&2
     for n in $names; do
         r=$(just _yaml "$cfg" "test_tiers.tiers.$n")
         [ -n "$r" ] || { echo "test-tier: tier '$n' has no recipe under test_tiers.tiers" >&2; exit 2; }
@@ -56,6 +66,8 @@ test-tier TIER:
 ```
 
 `all` is always a valid argument: every tier under `tiers`, in file order. It is what the `full-suite` gate runs.
+
+An argument with no `run` entry prints which ones are configured. In CI (`CI` set, as GitHub Actions does) it then exits 2, since a workflow asked for a tier that doesn't exist; locally it runs plain `test`, so the local gate never passes on nothing.
 
 ## Where each tier runs
 
@@ -79,4 +91,4 @@ test-tier TIER:
 - A tier that only runs `local`. Nothing in CI would ever catch its failures.
 - Dropping `e2e` from `pr` with no `merge` or `nightly` entry. The suite quietly stops running.
 - Putting `mutate` in a tier. Mutation testing has its own cadence (see the `justfile` skill's rule).
-- Calling the tier recipes directly from CI (`just test-e2e`). Call `just test-tier <where>`, so the config stays the one place that decides.
+- Calling the tier recipes directly from CI (`just e2e-test`). Call `just test-tier <where>`, so the config stays the one place that decides.

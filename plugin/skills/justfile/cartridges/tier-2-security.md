@@ -51,20 +51,25 @@ Every scanner is check-only: it reads the tree and exits non-zero on findings. T
 justfile_maturity: 2
 compliance:
   vulns_threshold: critical                 # low | moderate | high | critical; absent means critical
-  licenses: { deny: [GPL-3.0, AGPL-3.0] }   # absent → the stack file's default deny list
+  licenses:
+    deny: [GPL-3.0, AGPL-3.0]               # absent → the stack file's default deny list
   suppressions: .ffflow/suppressions.yaml   # the default path
   evidence_dir: compliance/evidence         # absent → no evidence written
 ```
 
-0.4.4's top-level `vulns_threshold:` still works. When both are set, `compliance.vulns_threshold` wins.
+0.4.4's top-level `vulns_threshold:` still works. When both are set, `compliance.vulns_threshold` wins. Either must be one of `low`, `moderate`, `high`, `critical`; anything else makes `vulns` fail with a message. Write mappings in block style, as above: `_yaml` refuses flow maps (`licenses: { deny: … }`).
 
 ## Shared recipes
 
-Include these once per justfile, with `_yaml` from the `justfile` skill's Ports section. The per-language files call them.
+Include these once per justfile, with `set positional-arguments` and `_yaml` from the `justfile` skill's Ports section. The per-language files call them.
 
 ```just
-# Severity floor for `vulns`: compliance.vulns_threshold, else top-level vulns_threshold (0.4.4), else critical
-vulns_threshold := `f=.ffflow/stack.yaml; [ -f $f ] || f=/dev/null; awk '/^compliance:/{c=1;next} /^[^[:space:]#]/{c=0} c&&/^[[:space:]]+vulns_threshold:/{v=$2} /^vulns_threshold:/{t=$2} END{print (v!=""?v:(t!=""?t:"critical"))}' $f`
+# Severity floor for `vulns`: compliance.vulns_threshold, else top-level vulns_threshold (0.4.4), else critical; `invalid` unless low|moderate|high|critical
+vulns_threshold := `f=.ffflow/stack.yaml; [ -f $f ] || f=/dev/null; awk '/^compliance:/{c=1;next} /^[^[:space:]#]/{c=0} c&&/^[[:space:]]+vulns_threshold:/{v=$2} /^vulns_threshold:/{t=$2} END{s=(v!=""?v:(t!=""?t:"critical")); gsub(/["\047]/,"",s); print (s ~ /^(low|moderate|high|critical)$/ ? s : "invalid")}' $f`
+
+# Fail unless vulns_threshold is one of the four severities (a recipe, so a bad value breaks only `vulns`)
+_vulns-threshold-check:
+    @[ "{{vulns_threshold}}" != invalid ] || { echo "vulns: vulns_threshold in .ffflow/stack.yaml must be low, moderate, high or critical" >&2; exit 2; }
 
 # Print active suppression ids for SCANNER, one per line; fail on an expired entry or one missing reason/expires
 _suppressions SCANNER:
@@ -72,33 +77,36 @@ _suppressions SCANNER:
     set -euo pipefail
     f=$(just _yaml .ffflow/stack.yaml compliance.suppressions); f=${f:-.ffflow/suppressions.yaml}
     [ -f "$f" ] || exit 0
-    awk -v want="{{SCANNER}}" -v today="$(date -u +%F)" -v file="$f" '
-      function val(s) { sub(/^[^:]*:[[:space:]]*/, "", s); sub(/[[:space:]]+#.*$/, "", s); gsub(/^["\047]|["\047]$/, "", s); return s }
+    awk -v want="$1" -v today="$(date -u +%F)" -v file="$f" '
+      function val(s) { sub(/^[^:]*:[[:space:]]*/, "", s); sub(/[[:space:]]+#.*$/, "", s); sub(/[[:space:]]+$/, "", s); gsub(/^["\047]|["\047]$/, "", s); return s }
       function flush() {
-        if (id == "") return
-        if (sc == "" || sc == want) {
+        if (seen && id == "") { printf "%s: a suppression entry has no id\n", file > "/dev/stderr"; bad = 1 }
+        else if (seen && (sc == "" || sc == want)) {
           if (why == "" || until == "") { printf "%s: suppression %s needs reason and expires\n", file, id > "/dev/stderr"; bad = 1 }
           else if (until < today) { printf "%s: suppression %s expired %s (%s)\n", file, id, until, why > "/dev/stderr"; bad = 1 }
           else print id
         }
-        id = why = until = sc = ""
+        seen = 0; id = why = until = sc = ""
       }
-      /^[[:space:]]*-[[:space:]]*id:/ { flush(); id = val($0); next }
-      /^[[:space:]]+reason:/  { why = val($0); next }
-      /^[[:space:]]+expires:/ { until = val($0); next }
-      /^[[:space:]]+scanner:/ { sc = val($0); next }
+      /^[[:space:]]*(#|$)/ { next }
+      /^[[:space:]]*-[[:space:]]/ { flush(); seen = 1; sub(/-[[:space:]]+/, "") }   # a new entry; its first key is on this line
+      /^[[:space:]]*id:/      { id = val($0); next }
+      /^[[:space:]]*reason:/  { why = val($0); next }
+      /^[[:space:]]*expires:/ { until = val($0); next }
+      /^[[:space:]]*scanner:/ { sc = val($0); next }
       END { flush(); exit bad }' "$f"
 
 # Fail when a scanner's own ignore file (FILES) ignores an id matching REGEX that has no active suppression
 _unrecorded SCANNER REGEX +FILES:
     #!/usr/bin/env bash
     set -euo pipefail
-    active=$(just _suppressions {{SCANNER}})
+    scanner=$1 regex=$2; shift 2
+    active=$(just _suppressions "$scanner")
     bad=0
-    for f in {{FILES}}; do
+    for f in "$@"; do
         [ -f "$f" ] || continue
-        for id in $(grep -oE '{{REGEX}}' "$f" | sort -u); do
-            grep -qxF "$id" <<<"$active" || { echo "{{SCANNER}}: $f ignores $id with no entry in the suppressions file" >&2; bad=1; }
+        for id in $(grep -oE -- "$regex" "$f" | sort -u); do
+            grep -qxF -- "$id" <<<"$active" || { echo "$scanner: $f ignores $id with no entry in the suppressions file" >&2; bad=1; }
         done
     done
     exit $bad
@@ -116,8 +124,9 @@ _evidence-dir:
 
 # Print compliance.licenses.deny as a ;-separated list; nothing when unset
 _license-deny:
-    @{ just _yaml .ffflow/stack.yaml compliance.licenses.deny; just _yaml .ffflow/stack.yaml compliance.licenses; } \
-      | sed -n 's/^\(.*deny:[[:space:]]*\)\{0,1\}\[\([^]]*\)\].*/\2/p' | head -1 | tr -d ' ' | tr ',' ';'
+    #!/usr/bin/env bash
+    set -euo pipefail
+    just _yaml .ffflow/stack.yaml compliance.licenses.deny list | paste -sd';' -
 
 # Scan the git history for committed secrets with gitleaks (fingerprints in the suppressions file are skipped). Never modifies files.
 secrets:

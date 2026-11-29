@@ -29,8 +29,8 @@ runtime_ports := "APP_PORT=8000 DB_PORT=5432"
 dev-env:
     #!/usr/bin/env bash
     set -euo pipefail
-    top=$(git rev-parse --show-toplevel)
-    main=$(cd "$(git rev-parse --git-common-dir)/.." && pwd)
+    top=$(cd "$(git rev-parse --show-toplevel)" && pwd -P)
+    main=$(cd "$(git rev-parse --git-common-dir)/.." && pwd -P)
     slug() { printf %s "$1" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_-' '-'; }
     repo=$(slug "$(basename "$main")")
     if [ "$top" = "$main" ]; then name=$repo; off=0
@@ -55,7 +55,7 @@ dev-down *ARGS:
     #!/usr/bin/env bash
     set -euo pipefail
     eval "$(just dev-env)"
-    docker compose down {{ARGS}}
+    docker compose down "$@"
 
 # Load seed data into this worktree's database; idempotent, because dev-up runs it every time
 seed:

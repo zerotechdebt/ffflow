@@ -194,7 +194,7 @@ Read the port keys and add the recipes each one needs, from the `justfile` skill
 
 | Config | Adds | From |
 |---|---|---|
-| any port key | `_yaml` (and `_pr_base` when `branches` or `affected` is read) | `justfile` skill, Ports |
+| any port key | `set positional-arguments` at the top, `_yaml` (and `_pr_base` when `branches` or `affected` is read) | `justfile` skill, Ports |
 | Tier 3, or `affected.adapter` | `_affected-base`, `affected` (adapter's body), `test-smart` | `cartridges/affected.md` + `affected/<adapter>.md` |
 | `test_tiers` | `test-tier` | `cartridges/test-tiers.md` |
 | Tier 2 | the shared helpers, `secrets`, `alias lic := licenses` (rename an existing `lic` recipe to `licenses`) | `cartridges/tier-2-security.md` + the stack's file |

@@ -91,11 +91,11 @@ Add the prerequisite to the dependent's `**Depends on:**` line (`task-X` in the 
 
 ### view
 
-Read the file. Title is the `# ` heading; state is the `**Status:**` value. `done` is done; anything else is open.
+Read the file. Title is the `# ` heading; state is the `**Status:**` value. `done`, or the value of `tracker.status_map.done` when that's set, is done (`close` writes either); anything else is open.
 
 ### list-children
 
-Epic ref is the epic file. List the `task-*.md` files in its directory, with title and `**Status:**`. For `open`, drop those whose status is `done`.
+Epic ref is the epic file. List the `task-*.md` files in its directory, with title and `**Status:**`. For `open`, drop those that are done, by `view`'s rule: `done` or the `tracker.status_map.done` value.
 
 ### comment
 
@@ -115,7 +115,7 @@ tracker:
 
 ### close
 
-Skip if `view` says `done`. Otherwise run `comment`, then set `**Status:**` to `status_map.done` if set, else `done`, and update the `TASKS.md` row.
+Skip if `view` says done. Otherwise run `comment`, then set `**Status:**` to `status_map.done` if set, else `done`, and update the `TASKS.md` row.
 
 ## Capture specifics
 

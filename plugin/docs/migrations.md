@@ -564,9 +564,10 @@ Ordered so prerequisites come first: the hook and CI entry calls recipes that `m
     trunk. Never guess it: the trunk decides where every epic and issue branch
     starts and where every PR goes.
 
-    Cause: pre-0.5.0 the work skills assumed `main`. From 0.5.0, `work-issue` and
-    `work-epic` stop and ask at branch creation when the default branch isn't
-    `main` and no `branches:` block says what the trunk is.
+    Cause: pre-0.5.0 the work skills assumed `main`. From 0.5.0 they follow a
+    declared trunk. Without a `branches:` block they keep 0.4.4 behavior
+    (`work-issue` branches from the current HEAD, `work-epic` from
+    `origin/main`), which misbranches on a repo whose trunk is something else.
   autonomous: false
 
 - id: mechanical-audit-checks
@@ -628,6 +629,14 @@ Ordered so prerequisites come first: the hook and CI entry calls recipes that `m
     them to `just licenses`. Java: set `excludedLicenses` in the pom's
     license-maven-plugin configuration to match `compliance.licenses.deny`.
 
+    CI: the 0.5.0 `gate-security` job and the merge workflow's `compliance`
+    job call `just licenses`, `just secrets` and `just sbom`. A workflow with
+    a bare `run: just licenses` or `run: just secrets` (no
+    `just --summary | tr ' ' '\n' | grep -qx <recipe>` guard) = gap: on a
+    justfile without the recipe, it fails every PR. Rewrite those steps to the
+    guarded form in `ci-gates` (skip with a `::notice::` when the recipe is
+    missing; `licenses` falls back to `lic`), or add the recipes first.
+
     Cause: pre-0.5.0 the recipe was `lic`, and Java's ran `license:check`, which
     on most setups checks source-file headers, not dependency licences.
   autonomous: false
@@ -661,7 +670,9 @@ Ordered so prerequisites come first: the hook and CI entry calls recipes that `m
     All of: the justfile defines `test-tier` and every recipe named under
     `test_tiers.tiers`; `ffflow-ci.yml` gate 2 runs `just test-tier pr`;
     `.github/workflows/ffflow-merge.yml` and `ffflow-nightly.yml` exist and run
-    `just test-tier merge` / `just test-tier nightly`; every tier appears in
+    `just test-tier merge` / `just test-tier nightly` for each of `run.merge` /
+    `run.nightly` that is set (and never call a `run` key the config lacks:
+    `test-tier` fails in CI on an unconfigured tier); every tier appears in
     `run.merge` or `run.nightly` (or one is `all`). Any miss = gap. A tier that
     runs only `local` or `pr` is reported as high: that part of the suite runs nowhere.
   remediate: |
@@ -682,11 +693,11 @@ Ordered so prerequisites come first: the hook and CI entry calls recipes that `m
     `review`, `fanout`, or `.ffflow/stack.yaml` sets any of `compliance`,
     `deploy`, `runtime`: the project already knows the ports exist.
   remediate: |
-    Inform only — write nothing. Absent keys keep 0.4.4 behavior, with one
-    exception to call out: `work-fanout` now serializes tasks that plan to touch
-    the same file (`fanout.same_file: serialize`); `warn` restores the old
-    parallelism. List the keys in one line each, with the skill that documents
-    them: `tracker.*` (`plan-capture`, Tracker protocol), `review.*`
+    Inform only — write nothing. Absent keys keep 0.4.4 behavior: for
+    example, without `fanout.same_file`, `work-fanout` still flags tasks that
+    plan to touch the same file and offers to serialize them, and only
+    `fanout.same_file: serialize` does it automatically. List the keys in one
+    line each, with the skill that documents them: `tracker.*` (`plan-capture`, Tracker protocol), `review.*`
     (`self-review`, Reviewer port), `fanout.same_file` (`work-fanout`),
     `affected.adapter` and `test_tiers` (`justfile`), `compliance.*`,
     `deploy.*`, `runtime.kind` (`justfile` tiers 2 and 3). `compliance.vulns_threshold`

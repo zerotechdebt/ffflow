@@ -285,7 +285,7 @@ test_tiers:                            # test-tier port; absent → `test` every
   tiers:                               # tier name → the recipe that runs it
     unit: test
     integration: integration-test
-    e2e: test-e2e
+    e2e: e2e-test
   run:                                 # where each tier runs: a list, or `all`
     local: [unit]                      # the local gate (tdd-loop, work-issue)
     pr: [unit, integration]
@@ -294,10 +294,12 @@ test_tiers:                            # test-tier port; absent → `test` every
 review:                                # reviewer port (self-review); absent → self only
   reviewers: [self, blind]             # self | blind | adversarial | refuter
   required: [blind]                    # must pass before the PR opens; default: every reviewer
-  adversarial: { count: 2 }            # how many adversarial subagents run
-  followup: { resolve_threads: false } # --followup resolves the threads it fixed
+  adversarial:
+    count: 2                           # how many adversarial subagents run
+  followup:
+    resolve_threads: false             # --followup resolves the threads it fixed
 fanout:
-  same_file: serialize                 # serialize | warn | off — work-fanout's same-file guard
+  same_file: serialize                 # serialize | warn | off; absent → flag overlaps and offer to serialize (work-fanout)
 ```
 
 Skills using a non-default port value print one line saying so (`branch model: trunk=integ, pr_base=integ (from .ffflow/config.yaml)`).
@@ -348,7 +350,8 @@ justfile_maturity: 2            # justfile tier 0–4; absent means 0
 vulns_threshold: high           # Tier 2 `vulns` severity floor: low | moderate | high | critical; absent means critical
 compliance:                     # 0.5.0, Tier 2; all optional
   vulns_threshold: high         # preferred over the top-level key when both are set
-  licenses: { deny: [GPL-3.0, AGPL-3.0] }
+  licenses:
+    deny: [GPL-3.0, AGPL-3.0]   # mappings in block style; `_yaml` refuses flow maps
   suppressions: .ffflow/suppressions.yaml   # id, reason, expires; an expired entry fails
   evidence_dir: compliance/evidence         # one subfolder per release or commit
 deploy:                         # 0.5.0, Tier 3 deploy-target port

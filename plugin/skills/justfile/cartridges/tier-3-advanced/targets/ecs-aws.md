@@ -34,7 +34,7 @@ migrate_command: '["just", "migrate"]'     # JSON array; the image's migration e
 deploy ENV: (_deploy-guard ENV)
     #!/usr/bin/env bash
     set -euo pipefail
-    envf=.ffflow/env/{{ENV}}.yaml
+    envf=".ffflow/env/$1.yaml"   # $1 passed _deploy-guard's name check
     get() { just _yaml "$envf" "$1"; }
     region=$(get region); acct=$(get account_id); repo=$(get ecr_repo); cluster=$(get cluster)
     service=$(get service); family=$(get task_family); container=$(get container)

@@ -50,7 +50,7 @@ provides: [create-epic, create-task, link, view, list-children, comment, transit
 |---|---|
 | `name` | Must equal the file's path under its port, so a copied file can't silently answer to the wrong name. `/fff:cartridges list` prints it. |
 | `port` | Must equal the directory it sits in; the contract checker picks the port's contract from it. |
-| `ffflow` | Skills compare it with the running version and warn when it's excluded. Space-separated comparators, all of which must hold: `>=0.5.0`, `>=0.5.0 <1.0.0`. Operators `>=`, `>`, `<=`, `<`, `=`. |
+| `ffflow` | Skills compare it with the running version and warn when it's excluded. Space-separated comparators, all of which must hold: `>=0.5.0`, `>=0.5.0 <1.0.0`. Operators `>=`, `>`, `<=`, `<`, `=`. Versions may carry a semver pre-release (`>=0.5.0-rc1`), ordered by semver precedence: `0.5.0-rc1` < `0.5.0`. |
 | `provides` | Recipe ports (`justfile`, `affected`, `deploy-target`, `runtime`): required, the recipes it defines. `stack-assess` checks the project's justfile against it. Tracker: the verbs it supports; a verb left out must say `Unsupported:`. Audit: optional, its mechanical-check recipe. |
 
 Lists may be flow (`[a, b]`) or block (`- a`). No other fields: every field is one a skill or the checker reads. A shipped cartridge with an unknown field fails the tests; a local one gets a warning.

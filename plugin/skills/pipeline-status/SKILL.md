@@ -66,7 +66,7 @@ Show the text view. Then, in at most six lines, say:
 | PRD state | `state.json`: `status`, `round`, `round_cap`, `next`, `signoff`, `links` |
 | PRD content | `<slug>-prd.md` (or legacy `prd.md`): title, §3 Outcomes, §7 Metrics table, §8 Increments, §11 Open questions by status, `[provisional]` count; `parking-lot.md` entries of kind `planning` |
 | PRD → roadmap | a root's `Source:` line names a path inside the bundle (the PRD file or the folder) |
-| Increment → phase | a phase's `Delivers: I-2, I-3` (or `Delivers: none` for enabling work), matched against the PRDs its root cites. Increment IDs are ppp's `I-n`; a PRD without them is numbered by position (`I-1`…), with a `prd-increment-ids-missing` note |
+| Increment → phase | a phase's `Delivers: I-2, I-3` (or `Delivers: none` for enabling work), matched against the PRDs its root cites. Increment IDs are ppp's `I-n`; a PRD without them is numbered by position (`I-1`…), with a `prd-increment-ids-missing` note. Ranges (`I-1..I-3`, `I-1–I-3`, `I-1-I-3`) expand. When a root cites several PRDs that share an ID, qualify it with the PRD's slug: `refunds:I-1`, `refunds:I-1..I-3`. An unfilled `<…>` placeholder counts as no `Delivers:` line, not as `none`. `Defers:` takes the same forms |
 | Deferred increments | `Defers: I-4 (reason)` in the root's `decisions.md` |
 | Epics | issues labelled `ffflow-epic` |
 | Epic → root/phase | `docs/roadmap/<slug>[/phases/phase-N.md]` in the epic body, and `Epic: #N` under a plan file's `## Captured tasks` |
@@ -199,7 +199,8 @@ Graph edges for a visualizer: PRD → root (`prds[].roots`), increment → phase
 | `prd-state-unreadable` | warn | `state.json` is not valid JSON |
 | `prd-increment-ids-missing` | info / warn | a PRD's increments have no `I-n` IDs, so they are numbered by position (warn once a roadmap links to them by `Delivers:`, or when only some have IDs) |
 | `prd-increments-unlinked` | info | roadmaps cite a PRD but no phase says which increments it delivers |
-| `delivers-unknown-increment` | warn | a phase's `Delivers:` names an ID the cited PRD doesn't have, or the root cites no PRD |
+| `delivers-unknown-increment` | warn | a phase's `Delivers:` names an ID the cited PRD doesn't have, a qualifier names a PRD the root doesn't cite, or the root cites no PRD |
+| `delivers-ambiguous-increment` | warn | a `Delivers:` or `Defers:` ID matches increments in more than one cited PRD; it counts for none of them until qualified as `<prd-slug>:I-n` |
 | `prd-off-default-ref` | info | a PRD read from a branch or the working tree |
 | `prd-stale-branch` | info | a branch-only PRD with no open PR and no roadmap citing it; omitted |
 | `file-unreadable` | warn | a plan or PRD file is not UTF-8, or `git show` failed; reported without it |

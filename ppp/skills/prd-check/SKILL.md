@@ -40,7 +40,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/skills/prd-check/check.py" <bundle-dir | prd-file
 | QUESTIONS | a row is malformed or has empty question text, `?` doesn't match status, deferred lacks owner/trigger, closed lacks resolution; an answered resolution has no `R-n` / `§n` pointer, points to an R-id or section not in the PRD, or exceeds 15 words | convergence is mechanical; each answer lives once, in the PRD |
 | QUESTIONS-REMOVED | `--prev` and a `Q-n` in the previous version is missing now | closed rows stay; IDs are never reused |
 | INCREMENT-IDS | an Increments entry has a malformed ID (`I-01`, `I2`), an ID used twice, or no ID while another entry has one | one stable handle per increment; a PRD with no IDs at all passes with a note |
-| INCREMENT-IDS-REUSED | `--prev`, and an ID new in this version is not above the highest ID in `--prev` | IDs are never renumbered; a removed increment's ID is retired |
+| INCREMENT-IDS-REUSED | `--prev`, and an ID new in this version is not above the highest ID in `--prev` | IDs are never renumbered; a removed increment's ID is retired (limit: it compares only with `--prev` and keeps no high-water mark, so a retired ID that is absent from `--prev` and above its highest passes; for example I-5 removed in an earlier turn when `--prev` tops out at I-4) |
 | AGREE | `--agree` and the PRD differs from `--prev` beyond trailing whitespace and line endings | agreement is a no-edit turn; any change is a normal turn |
 | OPEN-QUESTIONS | `--agree` or `--ratify`, and any question still open | converging needs none open |
 | FINDINGS | `--summary` and a facilitator finding owned by `--seat` isn't mentioned by its `F-n` in the memo | every finding gets accepted or rejected |

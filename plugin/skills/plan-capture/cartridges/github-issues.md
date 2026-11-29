@@ -65,16 +65,18 @@ transports: [cli]
 
 ## Verbs
 
+**Text goes through files.** Titles, bodies and comments carry plan, issue and review text, which can hold backticks, `$(…)` and quotes. Write each to a temp file with the Write tool and pass it as `--body-file <file>` (titles: `--title "$(cat <file>)"`; command-substitution output isn't re-parsed). Never paste the text inside a quoted shell argument.
+
 ### create-epic
 
 ```bash
 gh issue create \
   --title "Epic: <plan title from plan.md>" \
   --label "epic,ffflow-epic" \
-  --body "<epic body per protocol>"
+  --body-file "$TMPDIR/epic-body.md"   # the epic body per protocol
 ```
 
-Returns the issue number. On re-capture, update instead: `gh issue edit <epic-id> --title "..." --body "..."`. With `tracker.project`, add it to the board ([Board items](#board-items)).
+Returns the issue number. On re-capture, update instead: `gh issue edit <epic-id> --title "$(cat "$TMPDIR/epic-title")" --body-file "$TMPDIR/epic-body.md"`. With `tracker.project`, add it to the board ([Board items](#board-items)).
 
 ### create-task
 
@@ -82,10 +84,10 @@ Returns the issue number. On re-capture, update instead: `gh issue edit <epic-id
 gh issue create \
   --title "T<N> — <task title>" \
   --label "ffflow-task,epic-<epic-id>" \
-  --body "<task body per protocol>"
+  --body-file "$TMPDIR/task-N-body.md"   # the task body per protocol
 ```
 
-On re-capture: `gh issue edit <task-id> --title "..." --body "..."`.
+On re-capture: `gh issue edit <task-id> --title "$(cat "$TMPDIR/task-N-title")" --body-file "$TMPDIR/task-N-body.md"`.
 
 **Title ordinal prefix (required).** The execution order is burned into the title so `work-epic` sorts on it (its "Issue ordering" invariant) rather than on unreliable issue numbers. For both roadmap and single-slice plans, use `T<N> — `, where `<N>` is the task's 1-based position in the phase's dependency-ordered task list (`task-1` → `T1`), e.g. `T1 — Add password validator`. Use a plain ` — ` (space–em-dash–space) between the ordinal and the task title. Never create a task issue without the prefix.
 
@@ -129,7 +131,7 @@ gh issue list --label "epic-<epic-id>" --state open --limit 100 --json number,ti
 ### comment
 
 ```bash
-gh issue comment <n> --body "<text>"
+gh issue comment <n> --body-file "$TMPDIR/comment.md"
 ```
 
 ### transition
@@ -155,7 +157,7 @@ On a board spanning several repositories, match the item's repository as well as
 Skip if `view` says `CLOSED`. Otherwise (one issue per invocation):
 
 ```bash
-gh issue close <n> -c "<comment>"
+gh issue close <n> -c "$(cat "$TMPDIR/close-comment.md")"
 ```
 
 With `tracker.project` and `status_map.done`, also run `transition <n> done` so the board agrees.
@@ -200,7 +202,7 @@ After all task issues exist, patch the epic body's checklist with real issue num
 - [ ] #104 T2 — Paseo installation and change classification
 ```
 
-Apply it with `create-epic`'s update form (`gh issue edit <epic-id> --body "<patched body with real #s>"`).
+Apply it with `create-epic`'s update form (`gh issue edit <epic-id> --body-file <patched body file with real #s>`).
 
 ### Verify the ordinal prefix (guardrail)
 

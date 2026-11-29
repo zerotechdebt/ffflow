@@ -14,7 +14,7 @@ affected:
     #!/usr/bin/env bash
     set -euo pipefail
     base=$(just _affected-base)
-    { git diff --name-only "$base"; git ls-files --others --exclude-standard; } | sort -u
+    { git -c core.quotePath=false diff --name-only "$base"; git -c core.quotePath=false ls-files --others --exclude-standard; } | sort -u
 ```
 
 `git diff --name-only <commit>` compares that commit with the working tree, so uncommitted edits count; `ls-files --others` adds new files not yet staged. That suits the dev loop, where `test-smart` runs before the commit.

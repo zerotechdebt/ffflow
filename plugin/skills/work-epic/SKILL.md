@@ -142,7 +142,7 @@ Once review passes:
 
 ```bash
 git reset --soft $START_SHA
-git commit -m "<message>"
+git commit -F "$TMPDIR/commit-msg"   # the message, written with the Write tool
 ```
 
 Match the project's commit style (run `git log --oneline -10` first to see the convention). Reference the issue (`#NN`).
@@ -163,11 +163,9 @@ GitHub only honors closing keywords (`Closes #NN`) on PRs into the default branc
 
 For a stacked epic (`--base` names a branch other than `<pr_base>`), add the `> Stacked on` line, so a later run and a human reviewer both know what to do when the base merges.
 
-Push and open the PR:
+Push and open the PR. The title (`Epic <epic-id> — <epic title>`) and body quote tracker text, so write each to a temp file with the Write tool (`$TMPDIR/pr-title`, `$TMPDIR/pr-body.md`); never paste them into a shell string. The body file:
 
-```bash
-git push -u origin epic/<epic-id>
-gh pr create --base <base> --title "Epic <epic-id> — <epic title>" --body "$(cat <<'EOF'
+```markdown
 > Note: this PR targets `<base>`, which is not the default branch (`<default>`). GitHub will not auto-close the task issues on merge; they are closed explicitly after merge.
 > Stacked on `<base>` (from `<BASE_SHA>`). When `<base>` merges, this PR is rebased or updated onto its target, retargeted, and re-gated.
 
@@ -182,8 +180,11 @@ gh pr create --base <base> --title "Epic <epic-id> — <epic title>" --body "$(c
 - [ ] <item>
 
 <## Review — only when `review:` is set; one subsection per task, shape in self-review>
-EOF
-)"
+```
+
+```bash
+git push -u origin epic/<epic-id>
+gh pr create --base <base> --title "$(cat "$TMPDIR/pr-title")" --body-file "$TMPDIR/pr-body.md"
 ```
 
 If `tracker.status_map.in_review` is set, run `transition <ref> in_review` for each task.
@@ -249,6 +250,7 @@ Runs `work-issue`'s Follow-up mode (F1–F7) on the epic's PR, with these deltas
 - **F1:** `headRefName` must be `epic/<epic-id>`, and the epic ref comes from the branch name, not a `Closes` line. Any other head → stop and ask. A `> Stacked on` line whose base has merged → run Step 6a first.
 - **F5:** map each fix to the task whose files it touches (each task is one squashed commit referencing `#NN`; list the files each commit changed). Run it through 3b–3d for that task: a fresh implement subagent briefed with the thread text and the triage decision, then review per Step 3c. Skip 3e's squash: the branch is pushed, so fixes land as new commits that reference `#NN`. Then `just check-all` green and one Step 5 holistic review over the follow-up diff.
 - **F7:** the cartridge's `comment` verb goes on each task a fix touched, not on the epic.
+- **F3 applies unchanged:** outside and bot comments, and design-level `ask` items, are hard interrupts that `/fff:autopilot` may not answer on the user's behalf. The F2 idempotency check counts only `Follow-up:` replies by your own login (`gh api user --jq .login`).
 
 ## Guardrails
 

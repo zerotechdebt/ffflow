@@ -4,6 +4,7 @@
 
 stdlib only. Each test builds a throwaway git repo with a fixed author and fixed dates.
 """
+import datetime
 import json
 import os
 import shutil
@@ -164,11 +165,40 @@ class DocStalenessTest(unittest.TestCase):
         rc, text, _ = self.repo.run()
         self.assertIn("note: src/billing/CLAUDE.md is not registered", text)
 
-    def test_unknown_stamp_commit_is_stale(self):
-        self.repo.audit(registry(**{"src/auth/CLAUDE.md": ("deadbeef" * 5, None)}))
+    def _lost_stamp(self, date_line):
+        self.repo.audit("auditors:\n  claude-md:\n    files:\n      src/auth/CLAUDE.md:\n"
+                        f"        commit: {'deadbeef' * 5}\n" + date_line)
+
+    def test_lost_stamp_commit_falls_back_to_date(self):
+        # A squash merge dropped the stamped commit; the entry's date still bounds the drift.
+        stamp_day = self.repo.clock + DAY // 2
+        for i in range(6):
+            self.repo.commit(f"auth {i}", **{"src__auth__login.py": f"a{i}\n"})
+        when = datetime.datetime.fromtimestamp(stamp_day, datetime.timezone.utc)
+        self._lost_stamp(f"        date: {when.strftime('%Y-%m-%dT%H:%M:%SZ')}  # comment\n")
         rc, out = self.repo.run_json()
         self.assertEqual(rc, 1)
+        doc = out["docs"][0]
+        self.assertEqual((doc["status"], doc["commits"], doc["basis"]), ("stale", 6, "date"))
+        self.assertIn("counted since date", doc["reason"])
+        # A date after all the scope commits: no drift, so fresh.
+        later = datetime.datetime.fromtimestamp(self.repo.clock + DAY, datetime.timezone.utc)
+        self._lost_stamp(f"        date: {later.strftime('%Y-%m-%d')}\n")
+        rc, out = self.repo.run_json()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(out["docs"][0]["status"], "fresh")
+
+    def test_lost_stamp_commit_without_date_warns_and_passes(self):
+        self._lost_stamp("")
+        rc, out = self.repo.run_json()
+        self.assertEqual(rc, 0)
+        self.assertEqual(out["status"], "pass")
+        self.assertEqual(out["docs"][0]["status"], "warning")
         self.assertIn("not found", out["docs"][0]["reason"])
+        rc, text, _ = self.repo.run()
+        self.assertEqual(rc, 0)
+        self.assertIn("WARN src/auth/CLAUDE.md", text)
+        self.assertIn("1 warning", text)
 
     def test_malformed_audit_yaml_exits_2(self):
         self.repo.audit("auditors:\n  claude-md:\n    files:\n      CLAUDE.md: &anchor\n        commit: x\n")

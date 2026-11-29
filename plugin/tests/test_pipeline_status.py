@@ -557,6 +557,54 @@ class PrdTests(unittest.TestCase):
         self.assertIn("prd-increments-unlinked", [f["code"] for f in m["findings"]])
         self.assertNotIn("plan-increment", [a["kind"] for a in m["next_actions"]])
 
+    def test_delivers_ranges_qualifiers_and_placeholders(self):
+        for text in ("I-1–I-3", "I-1-I-3", "I-1..I-3", "I-1 .. I-3", "I-1 — I-3"):
+            self.assertEqual(pipeline.parse_delivers(text), ["I-1", "I-2", "I-3"], text)
+        self.assertEqual(pipeline.parse_delivers("refunds:I-1..I-2, I-5"), ["refunds:I-1", "refunds:I-2", "I-5"])
+        self.assertEqual(pipeline.parse_delivers("returns:I-2 and refunds:I-2"), ["returns:I-2", "refunds:I-2"])
+        # An unfilled template placeholder is missing, not `none`.
+        self.assertIsNone(pipeline.parse_delivers("<I-n, I-m, or none (enabling work)>"))
+        p = pipeline.parse_phase(1, "x", "# Phase 1: X\n**Delivers:** <I-n, or none>\n")
+        self.assertIsNone(p["delivers"])
+
+    def two_prds(self, delivers):
+        prd = PRD.replace("1. **Decision API (M):**", "- **I-1 Decision API (M):**").replace(
+            "2. **Agent screen (S):** one form.", "- **I-2 Agent screen (S):** one form.")
+        snap = snapshot()
+        snap["prd_bundles"] = {}
+        for slug in ("refunds", "returns"):
+            b = bundle(slug, "ratified")
+            b["files"].pop("refunds-prd.md", None)
+            b["files"][f"{slug}-prd.md"] = prd
+            snap["prd_bundles"][f"docs/prds/{slug}"] = b
+        files = snap["plan_roots"]["archive"]["files"]
+        files["roadmap.md"] = files["roadmap.md"].replace(
+            "docs/designs/archive.md", "docs/prds/refunds/refunds-prd.md and docs/prds/returns/returns-prd.md")
+        files["phases/phase-1.md"] += f"**Delivers:** {delivers}\n"
+        m = pipeline.build(snap)
+        return m, {p["slug"]: p for p in m["prds"]}
+
+    def test_shared_increment_id_across_cited_prds_is_ambiguous(self):
+        m, prds = self.two_prds("I-1")
+        self.assertEqual(sorted(prds), ["refunds", "returns"])
+        gap = [f for f in m["findings"] if f["code"] == "delivers-ambiguous-increment"]
+        self.assertEqual(len(gap), 1)
+        self.assertEqual(gap[0]["severity"], "warn")
+        self.assertIn("refunds:I-1", gap[0]["message"])
+        self.assertEqual([i["delivered_by"] for i in prds["refunds"]["increments"]], [[], []])
+
+    def test_qualified_increment_ref_resolves_to_one_prd(self):
+        m, prds = self.two_prds("returns:I-1..I-2")
+        codes = [f["code"] for f in m["findings"]]
+        self.assertNotIn("delivers-ambiguous-increment", codes)
+        self.assertNotIn("delivers-unknown-increment", codes)
+        self.assertEqual([len(i["delivered_by"]) for i in prds["returns"]["increments"]], [1, 1])
+        self.assertEqual([len(i["delivered_by"]) for i in prds["refunds"]["increments"]], [0, 0])
+        m, _ = self.two_prds("billing:I-1")
+        bad = [f for f in m["findings"] if f["code"] == "delivers-unknown-increment"]
+        self.assertEqual(len(bad), 1)
+        self.assertIn("names no PRD billing", bad[0]["message"])
+
     def test_branch_prds_need_an_open_pr_and_templates_are_skipped(self):
         bundles = {"docs/prds/draft": bundle("draft", "drafting", ["origin/prd/draft"]),
                    "docs/prds/stale": bundle("stale", "drafting", ["origin/old"]),

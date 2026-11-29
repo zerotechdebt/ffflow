@@ -94,6 +94,18 @@ class Manifest(unittest.TestCase):
         self.assertFalse(in_range("1.0.0", ">=0.5.0 <1.0.0"))
         self.assertIsNone(parse_range("^0.5"))
 
+    def test_prerelease_ranges(self):
+        self.assertIsNotNone(parse_range(">=0.5.0-rc1"))
+        self.assertIsNotNone(parse_range(">=0.5.0-rc.1 <1.0.0-0"))
+        self.assertTrue(in_range("0.5.0-rc2", ">=0.5.0-rc1"))
+        self.assertTrue(in_range("0.5.0", ">=0.5.0-rc1"))
+        self.assertFalse(in_range("0.5.0-rc1", ">=0.5.0"))
+        self.assertFalse(in_range("0.5.0-alpha", ">=0.5.0-rc1"))
+        self.assertTrue(in_range("0.5.0-rc.10", ">0.5.0-rc.9"))   # numeric identifiers compare as numbers
+        self.assertTrue(in_range("0.5.0-rc.1", ">0.5.0-1"))       # numeric before alphanumeric
+        self.assertTrue(in_range("0.5.0+build.7", "=0.5.0"))      # build metadata ignored
+        self.assertIsNone(parse_range(">=0.5.0-"))
+
     def test_recipe_headings(self):
         body = ("```just\n# c\ndeploy ENV: (_guard ENV)\n    x\npromote VERSION='':\n"
                 "alias lic := licenses\nv := \"1\"\n```\n```yaml\nnotarecipe: 1\n```\n")

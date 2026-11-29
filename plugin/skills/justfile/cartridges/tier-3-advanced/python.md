@@ -13,7 +13,8 @@ Implements the [Tier 3 production](../tier-3-advanced.md) recipe contract for th
 test-smart:
     #!/usr/bin/env bash
     set -euo pipefail
-    if just affected | grep -qE '\.py$|^pyproject\.toml$|^uv\.lock$'; then
+    changed=$(just affected)   # a failure here fails the recipe, not "no changes"
+    if grep -qE '\.py$|^pyproject\.toml$|^uv\.lock$' <<<"$changed"; then
         uv run pytest --testmon
     else
         echo "test-smart: no Python changes since the PR base"

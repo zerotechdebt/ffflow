@@ -26,7 +26,7 @@ deployment: myapp                                         # Deployment and conta
 deploy ENV: (_deploy-guard ENV)
     #!/usr/bin/env bash
     set -euo pipefail
-    envf=.ffflow/env/{{ENV}}.yaml
+    envf=".ffflow/env/$1.yaml"   # $1 passed _deploy-guard's name check
     ctx=$(just _yaml "$envf" context); ns=$(just _yaml "$envf" namespace); repo=$(just _yaml "$envf" image_repo)
     app=$(just _yaml "$envf" deployment); app=${app:-myapp}
     [ -n "$ctx" ] && [ -n "$repo" ] || { echo "deploy: $envf needs context and image_repo" >&2; exit 2; }

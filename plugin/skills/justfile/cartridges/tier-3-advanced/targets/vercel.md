@@ -23,10 +23,10 @@ Implements `deploy ENV` from the [Tier 3 concept](../../tier-3-advanced.md) for 
 deploy ENV: (_deploy-guard ENV)
     #!/usr/bin/env bash
     set -euo pipefail
-    case "{{ENV}}" in
+    case "$1" in
       prod|production) pull=production; flags=(--prod) ;;
       preview)         pull=preview;    flags=() ;;
-      *)               pull={{ENV}};    flags=(--environment={{ENV}}) ;;
+      *)               pull=$1;         flags=(--environment="$1") ;;
     esac
     vercel pull --yes --environment="$pull" >&2
     vercel build ${flags[@]+"${flags[@]}"}  >&2
@@ -45,7 +45,7 @@ deploy ENV: (_deploy-guard ENV)
 ```just
 # Make an existing deployment the current production deployment (after the promotion gate passes)
 vercel-promote URL:
-    vercel promote {{URL}}
+    vercel promote "$1"
 ```
 
 Notes:

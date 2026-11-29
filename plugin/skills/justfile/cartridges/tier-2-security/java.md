@@ -13,9 +13,9 @@ Implements the [Tier 2 security](../tier-2-security.md) recipe contract for the 
 vulns:
     #!/usr/bin/env bash
     set -euo pipefail
+    just _vulns-threshold-check
     case "{{vulns_threshold}}" in
       low) cvss=0 ;; moderate) cvss=4 ;; high) cvss=7 ;; critical) cvss=9 ;;
-      *) echo "vulns: unknown vulns_threshold '{{vulns_threshold}}'" >&2; exit 2 ;;
     esac
     sup=dependency-check-suppressions.xml
     just _unrecorded vulns 'CVE-[0-9]{4}-[0-9]+' "$sup"
@@ -48,7 +48,7 @@ doctor:
     @java -version
     @mvn --version
     @just --version
-    @command -v gitleaks && gitleaks version
+    @if command -v gitleaks >/dev/null; then gitleaks version; elif just --summary | tr ' ' '\n' | grep -qx secrets; then echo "gitleaks: missing, and just secrets needs it" >&2; exit 1; else echo "(gitleaks not installed; only just secrets needs it)"; fi
     @echo "Environment OK"
 ```
 

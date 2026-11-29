@@ -45,7 +45,7 @@ doctor:
     @cargo --version
     @cargo nextest --version 2>/dev/null || echo "(cargo-nextest not installed)"
     @cargo llvm-cov --version 2>/dev/null || echo "(cargo-llvm-cov not installed)"
-    @command -v gitleaks && gitleaks version
+    @if command -v gitleaks >/dev/null; then gitleaks version; elif just --summary | tr ' ' '\n' | grep -qx secrets; then echo "gitleaks: missing, and just secrets needs it" >&2; exit 1; else echo "(gitleaks not installed; only just secrets needs it)"; fi
     @just --version
     @echo "Environment OK"
 ```

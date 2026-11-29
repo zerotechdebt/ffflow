@@ -85,7 +85,7 @@ Applies only when the vision is a ppp PRD. Otherwise skip it: `Delivers:` is opt
 1. Read `state.json`. If `status` is not `converged` or `ratified`, say so and ask whether to plan anyway.
 2. Read §8 Increments. Each has an ID (`- **I-2 Agent screen (S):** …`). A PRD written before IDs has none: number them `I-1, I-2, …` in list order, tell the user, and suggest the product seat adopt those IDs in a ppp turn, so the links hold if the order changes.
 3. Increments are the product's units of value; phases are the build order. They need not match: an enabling phase delivers none, a phase may deliver several, and a large increment may span phases.
-4. Every phase records **Delivers:** the increment IDs it completes or contributes to (`I-2, I-3`), or `none` for enabling work.
+4. Every phase records **Delivers:** the increment IDs it completes or contributes to (`I-2, I-3`; a range `I-1..I-3` is fine), or `none` for enabling work. When the roadmap cites more than one PRD and they share IDs, qualify each with the PRD's slug: `refunds:I-2`. Replace the template's `<…>` placeholder; left in, it reads as a missing `Delivers:`.
 5. Every increment is delivered by at least one phase, or deferred by a resolved decision in `decisions.md` carrying a `**Defers:** I-4 (<reason>)` line. Never change the PRD: deferral is a roadmap decision, recorded here.
 
 An increment counts as delivered when every phase that delivers it is done. `/fff:pipeline-status` shows each one's status.

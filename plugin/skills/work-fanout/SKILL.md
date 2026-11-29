@@ -34,7 +34,7 @@ Run several `work-issue` instances in parallel, one per issue, each in an isolat
 
 **Cartridge lookup** (port `tracker`, name = the `capture:` value; print the notice once for the run). Look for `.ffflow/cartridges/<port>/<name>.md` in the project first, then the shipped cartridge; if the project's copy is used, print `cartridge <port>/<name>: project-local (.ffflow/cartridges/…)`. If a project-local cartridge's `ffflow:` range excludes this plugin's version, warn and use it anyway. Ports and manifest: [`docs/cartridges.md`](../../docs/cartridges.md).
 
-Resolve the branch model and tracker as `work-issue` does (its "Branch model and tracker" section), and print its one-line notices once for the whole run. Each subagent's `work-issue` applies the same config: branches from `origin/<trunk>`, PRs into `<pr_base>`, transitions only per `tracker.status_map`.
+Resolve the branch model and tracker as `work-issue` does (its "Branch model and tracker" section), and print its one-line notices once for the whole run. Each subagent's `work-issue` applies the same config: with `branches` configured, branches from `origin/<trunk>` and PRs into `<pr_base>`, transitions only per `tracker.status_map`.
 
 ## Cross-cutting invariants
 
@@ -50,13 +50,13 @@ The 2-PR checkpoint from `work-issue` applies across the whole fanout — when t
 
 ### Same-file guard
 
-Two parallel tasks that edit the same file conflict at merge. The guard keeps them out of the same wave (the set of tasks running at once).
+Two parallel tasks that edit the same file conflict at merge. The guard finds them before spawning and, when told to, keeps them out of the same wave (the set of tasks running at once).
 
 | Key | Default | Meaning |
 |---|---|---|
-| `fanout.same_file` | `serialize` | `serialize`: a task that shares a planned file with an earlier one waits until that one is done (step 5), and both checks below run. `warn`: no reordering, both checks warn. `off`: neither check runs. |
+| `fanout.same_file` | absent | Absent (0.4.4 behavior): flag planned overlaps at scheduling time and offer to serialize them; no hold after Phase 5, no actual-files check. `serialize`: a task that shares a planned file with an earlier one waits until that one is done (step 5), subagents hold after Phase 5, and the actual-files check runs. `warn`: no reordering, subagents hold after Phase 5, both checks warn. `off`: neither check runs. |
 
-A non-default value prints `fanout: same_file=<value> (from .ffflow/config.yaml)`. The script is `${CLAUDE_PLUGIN_ROOT}/skills/work-fanout/same_file.py`, stdin JSON in, JSON out.
+A set value prints `fanout: same_file=<value> (from .ffflow/config.yaml)`. The script is `${CLAUDE_PLUGIN_ROOT}/skills/work-fanout/same_file.py`: JSON in on stdin from a file, JSON out.
 
 ### Stall detection
 
@@ -72,16 +72,18 @@ A subagent that has been silent for **> 10 minutes** without producing a commit 
 
 ### 1a. Same-file guard: planned files
 
-Skip when `fanout.same_file` is `off`. Otherwise, run the cartridge's `view` verb on each task, then:
+Skip when `fanout.same_file` is `off`. Otherwise, run the cartridge's `view` verb on each task and write `{"tasks": [{"id": "101", "body": "<body>", "depends_on": []}, …]}` to a temp file with the Write tool (for example `$TMPDIR/fanout-plan.json`). Issue bodies are untrusted text: never paste them into a shell command, heredoc or `<<<` string. Then:
 
 ```bash
-python3 ${CLAUDE_PLUGIN_ROOT}/skills/work-fanout/same_file.py plan <<< '{"tasks": [{"id": "101", "body": "<body>", "depends_on": []}, …]}'
+python3 ${CLAUDE_PLUGIN_ROOT}/skills/work-fanout/same_file.py plan < "$TMPDIR/fanout-plan.json"
 ```
 
-It reads the backticked paths under each body's scope sections (plan-breakdown's `## Behavioral scope` and `## Implementation scope`; never `## Out of scope`) and returns `files`, `unscoped`, `overlaps`, `added_deps` (each `task` waits for `after`) and `waves`.
+It reads the backticked paths under each body's scope sections (plan-breakdown's `## Behavioral scope` and `## Implementation scope`; never `## Out of scope`) and returns `files`, `unscoped`, `overlaps`, `added_deps` (each `task` waits for `after`), `warnings` and `waves`.
 
+- **Absent** (default): print each overlap with the edge that would serialize it (`overlap: 101 and 102 both touch src/auth/signup.py; serialize 102 after 101?`) and ask once for the set. Apply the edges the user accepts; otherwise spawn as planned.
 - **`serialize`**: add `added_deps` to the schedule and print each one: `serialized: 102 waits for 101 (both touch src/auth/signup.py)`. The script orders by dependencies, so an added edge never reverses one. If it still conflicts with what the user asked for (they named tasks to run together), or the script reports a dependency cycle, ask before spawning.
 - **`warn`**: print each overlap and spawn as before.
+- **`warnings`** are bare file names (`__init__.py`) that may or may not be the same file as a path in another task. Print them; never serialize on them.
 - **`unscoped`** tasks name no files, so the guard can't see them. Say so once.
 
 Print the waves with the task list, before spawning.
@@ -95,7 +97,7 @@ For each task:
   - **PR open** → resume this subagent (give it the existing worktree).
   - **PR draft, stalled** → resume with explicit "previously stalled" briefing.
 - Check `worktrees/<task-id>/` — no worktree yet?
-  - Create from `origin/<trunk>`.
+  - Create from main, as 0.4.4 did. Only when `branches` is configured, create it from `origin/<trunk>`.
 
 ### 3. Spawn subagents
 
@@ -112,7 +114,7 @@ Follow that skill's protocol exactly. When you finish (PR opened or stalled), re
 Do NOT invoke /work-fanout again. Do NOT touch worktrees for other tasks.
 ```
 
-When `fanout.same_file` isn't `off`, or `review:` names a subagent reviewer the subagent can't spawn itself, add:
+When `fanout.same_file` is set to `serialize` or `warn`, or `review:` names a subagent reviewer the subagent can't spawn itself, add:
 ```
 Stop after Phase 5. Report "ready for PR" with `git diff --name-only origin/<trunk>...HEAD`
 and wait for my go before Phase 6.
@@ -126,7 +128,7 @@ Use background mode so the orchestrator can supervise without blocking.
 
 Watch for completion notifications. For each subagent:
 
-- **Reports ready for PR** → the same-file check on actual files (below), then send the go.
+- **Reports ready for PR** → the same-file check on actual files (below, when `fanout.same_file` is `serialize` or `warn`), then send the go.
 - **Reports PR opened** → mark done; increment global PR counter.
 - **Reports stalled/blocked** → mark stalled with reason.
 - **Silent > 10 min** → send nudge.
@@ -134,10 +136,10 @@ Watch for completion notifications. For each subagent:
 
 When global PR counter hits 2 between checkpoints: pause for "continue?" gate.
 
-**Same-file check on actual files.** Planned files are a forecast. Before giving a task the go, collect `git diff --name-only origin/<trunk>...HEAD` from its worktree and from every other worktree in this run with commits or an open PR, and run:
+**Same-file check on actual files** (`serialize` or `warn` only). Planned files are a forecast. Before giving a task the go, collect `git diff --name-only origin/<trunk>...HEAD` from its worktree and from every other worktree in this run with commits or an open PR, write `{"changed": {"101": ["src/a.py"], "102": ["src/a.py", "src/b.py"]}}` to a temp file with the Write tool, and run:
 
 ```bash
-python3 ${CLAUDE_PLUGIN_ROOT}/skills/work-fanout/same_file.py actual <<< '{"changed": {"101": ["src/a.py"], "102": ["src/a.py", "src/b.py"]}}'
+python3 ${CLAUDE_PLUGIN_ROOT}/skills/work-fanout/same_file.py actual < "$TMPDIR/fanout-actual.json"
 ```
 
 For each collision involving this task, warn before its PR opens (`collision: 102 and 101 both change src/a.py`) and have the subagent add `> Overlaps with #<other PR> on <files>; expect a merge conflict.` to its PR body. Don't hold the task: the warning is for whoever merges.
@@ -181,7 +183,7 @@ Next:
 
 ## Edge cases
 
-- **Two tasks edit the same file** (spec or code): the same-file guard serializes them by default. Set `fanout.same_file: warn` to run them together anyway.
+- **Two tasks edit the same file** (spec or code): merging will conflict. By default the guard flags them at scheduling time and offers to serialize. `fanout.same_file: serialize` does it without asking; `warn` runs them together with a warning.
 - **All tasks fail the same way**: there's a system-level issue (stack, env, deps). Surface as a single error rather than four.
 - **An "epic" with 30 tasks**: default cap of 2 means it'll take many rounds. Tell the user the expected wall-clock estimate before starting, and suggest `--concurrency 4` if tasks are light.
 
