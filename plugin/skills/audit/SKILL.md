@@ -27,7 +27,7 @@ The coordinator does no auditing itself — every finding originates from a per-
 - Console report (or JSON if `--ci`).
 - Updated `.ffflow/audit.yaml` (each auditor writes its own section).
 - Optionally `plan/audit-<slug>/` populated as if `plan-chat` had run.
-- Exit code: 0 if all auditors pass, non-zero if any above-threshold finding (gates CI use).
+- Exit code: 0 if all auditors pass, non-zero if any above-threshold finding (gates CI use). A mechanical-check failure is non-zero at any level.
 
 ## Cartridges
 
@@ -45,6 +45,35 @@ Per-type auditors live as cartridges under `cartridges/`. The coordinator loads 
 
 Cartridges aren't separate skills — they're reference files. The LLM doesn't see them in its skill index; this skill loads them when needed.
 
+## Mechanical checks vs. judgement audits
+
+A cartridge has up to two halves:
+
+- **Mechanical check** — a justfile recipe. Deterministic, check-only, fast enough for pre-push. Same input, same answer, no model. Catches what a rule can state: a forbidden import, a doc whose scope moved since its stamp.
+- **Judgement audit** — the cartridge's model-run procedure. Catches what a rule can't: whether the doc still tells the truth, whether a layer boundary sits in the right place.
+
+Judgement audits block only at L3. Mechanical checks **block at every level where the project enabled them**, because they cost seconds and give the same answer every run.
+
+**Contract.** A cartridge declares its check in a `## Mechanical check` section giving:
+
+1. **Recipe** — the justfile recipe name.
+2. **Checks** — what it enforces, and where its rules come from.
+3. **Exit codes** — `0` pass, including "nothing configured". Any non-zero blocks. A recipe wrapping a third-party tool passes through the tool's code; scripts FFFlow ships use `1` for violations and `2` for "couldn't run" (bad config, not a git repo), which blocks too, never a silent pass.
+4. **Enabled when** — the project-side evidence that turns it on.
+
+Shipped checks:
+
+| Cartridge | Recipe | Enabled when |
+|---|---|---|
+| `architecture` | `check-architecture` | the recipe exists and a layer-rule config exists (`.importlinter`, `[tool.importlinter]`, `.dependency-cruiser.cjs`, …) |
+| `claude-md` | `check-docs` | the recipe exists and `.ffflow/bin/doc_staleness.py` is vendored |
+
+A project enables a check by having the recipe. No recipe: skip it silently, as for an inapplicable cartridge. The recipe with nothing configured prints one line saying so and exits `0`.
+
+Recipes are check-only: they never fix, stamp or write `audit.yaml`. `ci-gates` and `git-hooks` wire them into CI and pre-push.
+
+**Order.** For a cartridge with a mechanical check, run the recipe first (`just <recipe>`). Each violation becomes a finding with `"source": "mechanical"`, severity per the cartridge. Then run the judgement audit only over what the check can't see — don't re-derive what the recipe already reported. A failing recipe fails the cartridge at any level.
+
 ## Flow
 
 ### 1. Resolve which cartridges to run
@@ -58,7 +87,7 @@ Applicability rules are in the table above.
 
 ### 2. Run cartridges in parallel where safe
 
-Cartridges are independent. For each: load the cartridge file, follow its procedure (run the stack's tool, scan files, etc.), collect findings.
+Cartridges are independent. For each: load the cartridge file, follow its procedure (run the stack's tool, scan files, etc.), collect findings. A cartridge with a `## Mechanical check` runs its recipe first (above).
 
 No audit logic lives in this skill — the cartridges describe the inspection procedures. The coordinator's I/O is limited to: reading `.ffflow/config.yaml` and `.ffflow/audit.yaml`, loading cartridges, executing their procedures (possibly via subagents), merging their results, writing the unified state file, and rendering the report.
 

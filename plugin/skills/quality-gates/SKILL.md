@@ -23,6 +23,7 @@ Runs in under a second. No test execution.
   - S5: Every step has a step definition.
   - S6: No orphaned step definitions.
 - **RID checks.** Format, uniqueness, context-directory alignment.
+- **Mechanical audit checks.** `just check-architecture`, `just check-docs` when the project has them. These block at every level, not just L3 (`audit` §Mechanical checks).
 - **Annotation health.** `@known-defect` count within configured maximum. `@unverified-intent` resolved within configured timeframe.
 
 ```yaml
