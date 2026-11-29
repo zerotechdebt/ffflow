@@ -31,11 +31,18 @@ Console report, or JSON on stdout / `--out`. No side effects: it never fetches, 
 python3 "${CLAUDE_PLUGIN_ROOT}/skills/pipeline-status/pipeline.py" --format text
 ```
 
-For JSON, drop `--format text` and add `--out <file>` if the user wants a file. To visualize:
+For JSON, drop `--format text` and add `--out <file>` if the user wants a file. To visualize, write the viewer outside the repository, under a per-project temp dir (same hash as plan dirs: `sha256(pwd) | head -c 16`):
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/skills/pipeline-status/pipeline.py" --format html --out pipeline.html && open pipeline.html
-``` Remote refs are read as they are locally; if they look stale, suggest `git fetch` — don't run it unasked.
+PROJECT_HASH=$(pwd | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1 | head -c 16)
+OUT="${TMPDIR:-/tmp}/ffflow-pipeline/$PROJECT_HASH"
+mkdir -p "$OUT"
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/pipeline-status/pipeline.py" --format html --out "$OUT/pipeline.html"
+```
+
+Then open `$OUT/pipeline.html` in a browser (`open` on macOS, `xdg-open` on Linux), or give the user the path.
+
+Remote refs are read as they are locally; if they look stale, suggest `git fetch` — don't run it unasked.
 
 ### 2. Present
 
@@ -60,9 +67,10 @@ Show the text view. Then, in at most five lines, say:
 | PRD → roadmap | a root's `Source:` line names a path inside the bundle (the PRD file or the folder) |
 | Epics | issues labelled `ffflow-epic` |
 | Epic → root/phase | `docs/roadmap/<slug>[/phases/phase-N.md]` in the epic body, and `Epic: #N` under a plan file's `## Captured tasks` |
-| Other repositories | A roadmap path written right after another repository's name (`owner/repo docs/roadmap/<slug>/…`) or inside a GitHub URL to it links the epic to that repository's roadmap, reported as an `external` root (its files are not read). A plan file's `Epic: owner/repo#N` is tracked in that repository: recorded as `external_epics`, never looked up locally |
+| Other repositories | A roadmap path written against another repository's name with no space (`owner/repo:docs/roadmap/<slug>/…`) or inside a GitHub URL to it links the epic to that repository's roadmap, reported as an `external` root (its files are not read). A plan file's `Epic: owner/repo#N` is tracked in that repository: recorded as `external_epics`, never looked up locally |
 | Tasks | issues labelled `epic-<N>`, plus issues in the epic's checklist |
-| In progress | an open epic with a closed task, or an open PR whose branch is `epic/<N>` / `issue/<N>`, whose title says `Epic <N>`, or whose body closes `#<N>` |
+| In progress | an open epic with a closed task, or an open PR that works on it or one of its tasks |
+| PR → epic / task | the head branch `epic/<N>` when there is one (the primary link); otherwise a branch `issue/<N>`, a title saying `Epic <N>`, or a body that closes `#<N>`. A PR closing a task counts for that task and its epic. Cross-repository (fork) PRs are never linked: their text is anyone's. At most 200 open PRs are read; reaching the cap is a tracker error |
 
 **Progress is task issue state, never checklist ticks.** Checklists are rarely ticked in practice; when they disagree, a `checklist-stale` info finding says so.
 
@@ -143,7 +151,7 @@ A phase is **next** when it is `not_started` or `captured`, every phase it depen
     "number": 117, "title": "…", "state": "open", "url": "…", "labels": ["epic", "ffflow-epic", "ready"],
     "root": "worker-log-archive", "phase": 2, "link_sources": ["issue_body"],   // issue_body | plan_file
     "tasks": { "total": 7, "closed": 6, "open": [124] },
-    "task_list": [{ "number": 118, "title": "T1 — …", "state": "closed", "url": "…" }],  // execution order (T<N>), then number
+    "task_list": [{ "number": 118, "title": "T1 — …", "state": "closed", "url": "…", "open_pulls": [] }],  // execution order (T<N>), then number
     "checklist": { "total": 7, "ticked": 0 },
     "open_pulls": [], "status": "in_progress"
   }],
@@ -176,10 +184,11 @@ Graph edges for a visualizer: PRD → root (`prds[].roots`), root → phase (`ph
 | `prd-state-unreadable` | warn | `state.json` is not valid JSON |
 | `prd-off-default-ref` | info | a PRD read from a branch or the working tree |
 | `prd-stale-branch` | info | a branch-only PRD with no open PR and no roadmap citing it; omitted |
+| `file-unreadable` | warn | a plan or PRD file is not UTF-8, or `git show` failed; reported without it |
 
 ## Viewer
 
-`viewer.html` (beside this file) is a template: one file, no network, no build. `--format html` writes it with the model embedded in `<script id="pipeline-data" type="application/json">` (the `__PIPELINE_JSON__` placeholder, `</` escaped). Opened as-is, it asks for a pipeline-status JSON file by picker or drag-and-drop, so any saved model can be viewed.
+`viewer.html` (beside this file) is a template: one file, no network, no build. `--format html` writes it with the model embedded in `<script id="pipeline-data" type="application/json">` (the `__PIPELINE_JSON__` placeholder, every `<` written as `\u003c`). Opened as-is, it asks for a pipeline-status JSON file by picker or drag-and-drop, so any saved model can be viewed.
 
 The repository's name, with a home icon, tops the left nav and leads back to the Overview. Below it the nav lists PRDs first, when the repository has any, delivered first (stage, round while drafting, a **ready** marker when ready for planning; each expands to the roadmaps planned from it), then every roadmap and plan (status and task count), done first and upcoming last. A roadmap expands to its phases, each with its status, task count and a **now** (in progress) or **next** (unblocked) marker; unfinished roadmaps start expanded, and a phase links to its place in the detail view (`#/root/<slug>/<phase>`). Below the roots is a catch-all section: **Unattached work** (epics with no plan root, open issues outside every epic), **Data gaps** (findings by code) and **All epics** (a table). The main pane shows the selection: the **Overview** (a one-line summary, the project-wide next actions, and one row per PRD and roadmap with what it's on now, a phase strip, status and task progress; an About panel links to what needs attention), or one roadmap: its **next actions** at the top (build and plan lanes, each with a copyable command), then tabs for **Phases** (one row per phase with status and task progress, expanding to dependencies, epics and each epic's task issues; the phase in progress or linked to opens), **Increments** (from the PRD it came from: number, size, what each contains and unlocks, not linked to phases; without a PRD, says how a roadmap gets one), and **Data gaps**, with an **About** panel beside them (progress, source, PRD, increments by size, location), or a PRD's detail (negotiation state and sign-offs, the roadmaps it feeds, outcomes, metrics with baseline → target, increments, items parked for planning). Views live in the URL hash (`#/root/<slug>`, `#/unattached`, …), so back, forward and bookmarks work. Status is always icon + label: ✓ done (green), ▶ in progress (blue), ○ captured / not started (grey), ? unknown (amber, a data gap). The next phase is outlined. Light and dark themes follow the OS, with a toggle. All data is inserted as text, never as HTML.
 

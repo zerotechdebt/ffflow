@@ -6,7 +6,7 @@ it with pure functions, and prints the model as JSON (schema_version 1) or text.
 
     python3 pipeline.py                        # JSON on stdout
     python3 pipeline.py --format text
-    python3 pipeline.py --format html --out pipeline.html   # viewer.html with the model embedded
+    python3 pipeline.py --format html --out /tmp/pipeline.html   # viewer.html with the model embedded
     python3 pipeline.py --snapshot-out raw.json --out model.json
     python3 pipeline.py --snapshot-in raw.json --format text   # rebuild offline
 
@@ -29,11 +29,13 @@ ROADMAP_DIR = "docs/roadmap"
 DONE_WORDS = {"complete", "completed", "done", "shipped", "delivered"}
 BUNDLE_FILES = {"state.json", "medium.md", "parking-lot.md", "prd.md"}
 
-ROOT_LINK = re.compile(r"docs/roadmap/([A-Za-z0-9._-]+?)(?:/phases/phase-(\d+)\.md|/|`|\s|$)")
+# The slug ends at any character that can't be part of it: `/`, a backtick, `)`, `,`, whitespace, end of text.
+ROOT_LINK = re.compile(r"docs/roadmap/([A-Za-z0-9._-]+)(?:/phases/phase-(\d+)\.md)?(?=[^\w.-]|$)")
 PHASE_FILE = re.compile(r"^phases/phase-(\d+)\.md$")
 CHECKLIST = re.compile(r"^\s*[-*] \[([ xX])\] #(\d+)", re.M)
 EPIC_LABEL = re.compile(r"^epic-(\d+)$")
 PR_BRANCH = re.compile(r"(?:^|/)(?:epic|issue)[-/]?(\d+)\b")
+PR_EPIC_BRANCH = re.compile(r"^epic/(\d+)$")  # integration-surface §4: the one promised epic link
 PR_CLOSES = re.compile(r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)")
 PR_TITLE_EPIC = re.compile(r"(?i)\bepic\s+#?(\d+)")
 
@@ -41,8 +43,9 @@ PR_TITLE_EPIC = re.compile(r"(?i)\bepic\s+#?(\d+)")
 # ---------------------------------------------------------------- parsing (pure)
 
 def _field(text: str, name: str) -> str | None:
-    """Value of a `Name:` or `**Name:**` line, or None."""
-    m = re.search(rf"(?im)^\s*(?:\*\*)?{name}:(?:\*\*)?\s*(.+?)\s*$", text)
+    """Value of a `Name:` or `**Name:**` line, or None. Never reads past the line: an empty
+    field is None, not the next line (and a bare closing `**` is not a value)."""
+    m = re.search(rf"(?im)^[ \t]*(?:\*\*)?{name}:(?:\*\*(?=[ \t]|$)|(?!\*\*[ \t]*$))[ \t]*(.+?)[ \t]*$", text)
     return m.group(1).strip() if m else None
 
 
@@ -156,13 +159,15 @@ def parse_root(slug: str, files: dict[str, str]) -> dict:
     }
 
 
-REPO_BEFORE = re.compile(r"(?:github\.com/([\w.-]+/[\w.-]+)/(?:blob|tree)/[^/\s]+/|\b([\w.-]+/[\w.-]+)\s*[`'\"]?\s*)$")
+# Another repository: a GitHub URL into it, or `owner/repo:` written right against the path.
+# Whitespace in between ("client/server docs/roadmap/x") is prose, not a repository.
+REPO_BEFORE = re.compile(r"(?:github\.com/([\w.-]+/[\w.-]+)/(?:blob|tree)/[^/\s]+/|(?:^|[^\w./-])([\w.-]+/[\w.-]+):)$")
 
 
 def epic_link(body: str, repo: str | None = None) -> tuple[str, int | None, str | None] | None:
     """First `docs/roadmap/<slug>[/phases/phase-N.md]` in an epic body -> (slug, phase, other repo).
 
-    A path written right after another repository's name (`owner/repo docs/roadmap/…`, or a
+    A path written against another repository's name (`owner/repo:docs/roadmap/…`, or a
     GitHub URL into another repository) belongs to that repository's roadmap.
     """
     body = body or ""
@@ -178,7 +183,15 @@ def epic_link(body: str, repo: str | None = None) -> tuple[str, int | None, str 
 
 
 def pr_targets(pr: dict) -> set[int]:
-    nums = {int(n) for n in PR_BRANCH.findall(pr.get("headRefName") or "")}
+    """Issue numbers an open PR works on. Empty for a cross-repository (fork) PR: its title,
+    body and branch name are anyone's text, so they don't move an epic. An `epic/<n>` head
+    branch is the primary link; branch, title and body references are read only without one."""
+    if pr.get("isCrossRepository"):
+        return set()
+    head = pr.get("headRefName") or ""
+    if (m := PR_EPIC_BRANCH.match(head)):
+        return {int(m.group(1))}
+    nums = {int(n) for n in PR_BRANCH.findall(head)}
     nums |= {int(n) for n in PR_CLOSES.findall(pr.get("body") or "")}
     nums |= {int(n) for n in PR_TITLE_EPIC.findall(pr.get("title") or "")}
     return nums
@@ -439,6 +452,12 @@ def build(snap: dict) -> dict:
     issues = {i["number"]: i for i in snap.get("issues", [])}
     pulls = snap.get("pulls", [])
     tracker_ok = not snap.get("tracker_error")
+    for err in snap.get("read_errors", []):
+        path = err["path"]
+        rm = re.match(rf"{ROADMAP_DIR}/([^/]+)/", path)
+        subject = {"type": "root", "slug": rm.group(1)} if rm else {"type": "prd", "path": path.rpartition("/")[0]}
+        _finding(findings, "file-unreadable", "warn", subject,
+                 f"{path} on {err['where']} could not be read ({err['error']}); reported without it")
 
     def labels(i):
         return [l if isinstance(l, str) else l["name"] for l in i.get("labels", [])]
@@ -447,7 +466,7 @@ def build(snap: dict) -> dict:
         return n in issues and issues[n]["state"].upper() == "CLOSED"
 
     epic_nums = sorted(n for n, i in issues.items() if "ffflow-epic" in labels(i))
-    pr_heads = {pr.get("headRefName") for pr in pulls}
+    pr_heads = {pr.get("headRefName") for pr in pulls if not pr.get("isCrossRepository")}
 
     # Tasks per epic: epic-<n> labels, plus checklist entries that are real non-epic issues.
     tasks: dict[int, set[int]] = {n: set() for n in epic_nums}
@@ -462,11 +481,18 @@ def build(snap: dict) -> dict:
         checklists[n] = items
         tasks[n] |= {num for num, _ in items if num in issues and num not in epic_nums}
 
+    # Open PRs per epic: ones naming the epic, plus ones closing one of its tasks (work-issue, work-fanout).
     epic_prs: dict[int, list[int]] = {n: [] for n in epic_nums}
+    task_prs: dict[int, list[int]] = {}
     for pr in pulls:
         for t in pr_targets(pr):
             if t in epic_prs:
                 epic_prs[t].append(pr["number"])
+                continue
+            for e, ts in tasks.items():
+                if t in ts:
+                    epic_prs[e].append(pr["number"])
+                    task_prs.setdefault(t, []).append(pr["number"])
 
     # Plan roots, filtered: off-default roots only when something live points at them.
     raw_roots = snap.get("plan_roots", {})
@@ -566,7 +592,8 @@ def build(snap: dict) -> dict:
         # Execution order: the T<N> ordinal in the title when present, else the issue number.
         ordinal = lambda t: (int(m.group(1)) if (m := re.match(r"T(\d+)\b", issues[t]["title"])) else 10**6, t)  # noqa: E731
         ep["task_list"] = [{"number": t, "title": issues[t]["title"], "state": issues[t]["state"].lower(),
-                            "url": issues[t].get("url")} for t in sorted(ts, key=ordinal)]
+                            "url": issues[t].get("url"), "open_pulls": sorted(set(task_prs.get(t, [])))}
+                           for t in sorted(ts, key=ordinal)]
         for t in ep["task_list"]:
             if re.fullmatch(r"\s*(?:T\d+\s*[—–-]?)?\s*", t["title"]):
                 _finding(findings, "task-title-blank", "warn", {"type": "epic", "number": n},
@@ -823,9 +850,23 @@ PLACEHOLDER = "__PIPELINE_JSON__"
 
 
 def render_html(m: dict, template: str) -> str:
-    """viewer.html with the model embedded; `</` is escaped so data can't close the script tag."""
-    data = json.dumps(m, ensure_ascii=False).replace("</", "<\\/")
+    """viewer.html with the model embedded. Every `<` becomes `\\u003c` (still valid JSON), so no
+    data can close the script block or put the HTML parser into a comment or escape state."""
+    data = json.dumps(m, ensure_ascii=False).replace("<", "\\u003c")
     return template.replace(PLACEHOLDER, data, 1)
+
+
+PR_LIMIT = 200
+
+
+def limit_warning(n_issues: int, limit: int, n_pulls: int, pr_limit: int = PR_LIMIT) -> str | None:
+    """A truncated fetch is a tracker error: whatever lies past the cap is missing from the model."""
+    errs = []
+    if n_issues >= limit:
+        errs.append(f"issue limit {limit} reached; raise --limit")
+    if n_pulls >= pr_limit:
+        errs.append(f"open PR limit {pr_limit} reached; PRs past it are not linked")
+    return "; ".join(errs) or None
 
 
 # ---------------------------------------------------------------- collect (adapters)
@@ -899,6 +940,20 @@ def _capture_backend(root: str) -> str | None:
         return None
 
 
+def read_file(root: str, where: str, path: str) -> str:
+    """A file's text from the working tree or a ref. Raises UnicodeDecodeError, CalledProcessError or OSError."""
+    if where == "worktree":
+        with open(os.path.join(root, path), encoding="utf-8") as fh:
+            return fh.read()
+    return _run(["git", "show", f"{where}:{path}"], root)
+
+
+def _read_error(exc: Exception) -> str:
+    if isinstance(exc, UnicodeDecodeError):
+        return "not UTF-8"
+    return (getattr(exc, "stderr", "") or str(exc)).strip() or type(exc).__name__
+
+
 def collect(root: str, repo: str | None, remote: str, worktree: bool, limit: int) -> dict:
     default_ref = _default_ref(root)
     refs = [default_ref]
@@ -906,7 +961,10 @@ def collect(root: str, repo: str | None, remote: str, worktree: bool, limit: int
         if ref not in refs and not ref.endswith("/HEAD") and "/" in ref:
             refs.append(ref)
 
+    # One `git ls-tree` per remote branch: O(branches). Fine for typical repos; batch it if that changes.
     listings = ([("worktree", _worktree_files(root))] if worktree else []) + [(r, _ref_files(root, r)) for r in refs]
+
+    read_errors: list[dict] = []
 
     def gather(find, prefix):
         sources: dict[str, list[tuple[str, list[str]]]] = {}
@@ -921,11 +979,10 @@ def collect(root: str, repo: str | None, remote: str, worktree: bool, limit: int
             files = {}
             for rel in rels:
                 path = f"{prefix(key)}/{rel}" if prefix(key) else rel
-                if where == "worktree":
-                    with open(os.path.join(root, path), encoding="utf-8") as fh:
-                        files[rel] = fh.read()
-                else:
-                    files[rel] = _run(["git", "show", f"{where}:{path}"], root)
+                try:
+                    files[rel] = read_file(root, where, path)
+                except (UnicodeDecodeError, subprocess.CalledProcessError, OSError) as exc:
+                    read_errors.append({"where": where, "path": path, "error": _read_error(exc)})
             out[key] = {"found_on": [f[0] for f in found], "files": files}
         return out
 
@@ -941,6 +998,7 @@ def collect(root: str, repo: str | None, remote: str, worktree: bool, limit: int
         "repo": repo or _github_repo(root),
         "plan_roots": plan_roots,
         "prd_bundles": prd_bundles,
+        "read_errors": read_errors,
         "issues": [],
         "pulls": [],
         "tracker_error": None,
@@ -955,12 +1013,11 @@ def collect(root: str, repo: str | None, remote: str, worktree: bool, limit: int
                 ["gh", "issue", "list", "-R", snap["repo"], "--state", "all", "--limit", str(limit),
                  "--json", "number,title,state,labels,body,url"], root))
             snap["pulls"] = json.loads(_run(
-                ["gh", "pr", "list", "-R", snap["repo"], "--state", "open", "--limit", "200",
-                 "--json", "number,title,headRefName,body,url,isDraft"], root))
+                ["gh", "pr", "list", "-R", snap["repo"], "--state", "open", "--limit", str(PR_LIMIT),
+                 "--json", "number,title,headRefName,body,url,isDraft,isCrossRepository"], root))
             for i in snap["issues"]:
                 i["labels"] = [l["name"] for l in i["labels"]]
-            if len(snap["issues"]) >= limit:
-                snap["tracker_error"] = f"issue limit {limit} reached; raise --limit"
+            snap["tracker_error"] = limit_warning(len(snap["issues"]), limit, len(snap["pulls"]))
         except (subprocess.CalledProcessError, FileNotFoundError) as exc:
             detail = getattr(exc, "stderr", "") or str(exc)
             snap["tracker_error"] = f"gh failed: {detail.strip()}"

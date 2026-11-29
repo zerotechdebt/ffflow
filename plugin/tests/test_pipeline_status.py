@@ -100,11 +100,42 @@ class ParseTests(unittest.TestCase):
         self.assertIsNone(pipeline.epic_link("nothing"))
 
     def test_epic_link_to_another_repositorys_roadmap(self):
-        body = "Tracked in yaunder/fffactory-verification `docs/roadmap/first-run/prerequisites.md`."
+        body = "Tracked in `yaunder/fffactory-verification:docs/roadmap/first-run/prerequisites.md`."
         self.assertEqual(pipeline.epic_link(body, "yaunder/fffactory"), ("first-run", None, "yaunder/fffactory-verification"))
         url = "See https://github.com/o/other/blob/main/docs/roadmap/x/phases/phase-1.md"
         self.assertEqual(pipeline.epic_link(url, "o/r"), ("x", 1, "o/other"))
-        self.assertEqual(pipeline.epic_link("o/r docs/roadmap/x/", "o/r"), ("x", None, None))
+        self.assertEqual(pipeline.epic_link("o/r:docs/roadmap/x/", "o/r"), ("x", None, None))
+
+    def test_whitespace_separated_words_are_not_a_repository(self):
+        self.assertEqual(pipeline.epic_link("Splits client/server docs/roadmap/foo/", "o/r"), ("foo", None, None))
+        self.assertEqual(pipeline.epic_link("in packages/web/docs/roadmap/foo/", "o/r"), ("foo", None, None))
+
+    def test_epic_link_slug_ends_at_punctuation(self):
+        self.assertEqual(pipeline.epic_link("(docs/roadmap/foo)"), ("foo", None, None))
+        self.assertEqual(pipeline.epic_link("docs/roadmap/foo, phase 2"), ("foo", None, None))
+        self.assertEqual(pipeline.epic_link("(docs/roadmap/foo/phases/phase-3.md)"), ("foo", 3, None))
+        self.assertEqual(pipeline.epic_link("See docs/roadmap/foo."), ("foo", None, None))
+
+    def test_field_stays_on_its_line(self):
+        self.assertIsNone(pipeline._field("**Status:**\n**Depends on:** Phase 1\n", "Status"))
+        self.assertIsNone(pipeline._field("Status:\nnext line\n", "Status"))
+        self.assertIsNone(pipeline._field("**Kind:**\n\nstatus: done\n", "Kind"))
+        self.assertEqual(pipeline._field("  **Kind:**  roadmap  \n", "Kind"), "roadmap")
+
+    def test_fork_prs_do_not_link_and_epic_branch_wins(self):
+        fork = {"headRefName": "epic/60", "title": "Epic #60", "body": "closes #60", "isCrossRepository": True}
+        self.assertEqual(pipeline.pr_targets(fork), set())
+        own = {"headRefName": "epic/60", "title": "Epic #61", "body": "closes #62", "isCrossRepository": False}
+        self.assertEqual(pipeline.pr_targets(own), {60})
+        text = {"headRefName": "fix-thing", "title": "x", "body": "Closes #52"}
+        self.assertEqual(pipeline.pr_targets(text), {52})
+
+    def test_limit_warning(self):
+        self.assertIsNone(pipeline.limit_warning(10, 1000, 5))
+        self.assertIn("open PR limit 200", pipeline.limit_warning(10, 1000, 200))
+        both = pipeline.limit_warning(1000, 1000, 200)
+        self.assertIn("issue limit", both)
+        self.assertIn("PR limit", both)
 
     def test_captured_refs_to_another_tracker_are_external(self):
         text = "## Captured tasks\nEpic: yaunder/factory#85\n\n- yaunder/factory#88 — a\n"
@@ -171,7 +202,7 @@ class BuildTests(unittest.TestCase):
     def test_epics_citing_another_repositorys_roadmap(self):
         snap = snapshot()
         snap["issues"].append(issue(71, "Epic: Prereq", "CLOSED", ["epic", "ffflow-epic"],
-                                    "Tracked in o/verify `docs/roadmap/first-run/prerequisites.md`."))
+                                    "Tracked in `o/verify:docs/roadmap/first-run/prerequisites.md`."))
         snap["plan_roots"]["archive"]["files"]["phases/phase-2.md"] = phase_file(2, "Collector", status="complete") + "\n## Captured tasks\nEpic: o/old#85\n"
         m = pipeline.build(snap)
         roots = {r["slug"]: r for r in m["roots"]}
@@ -273,6 +304,31 @@ class BuildTests(unittest.TestCase):
         e = next(e for e in pipeline.build(snap)["epics"] if e["number"] == 60)
         self.assertEqual((e["status"], e["open_pulls"]), ("in_progress", [99]))
 
+    def test_fork_pr_text_does_not_mark_an_epic_in_progress(self):
+        snap = snapshot(pulls=[{"number": 98, "title": "Epic #60", "headRefName": "epic/60",
+                                "body": "Closes #60", "url": "p", "isCrossRepository": True}])
+        m = pipeline.build(snap)
+        e = next(e for e in m["epics"] if e["number"] == 60)
+        self.assertEqual((e["status"], e["open_pulls"]), ("captured", []))
+        self.assertNotIn("review-pr", [a["kind"] for a in m["next_actions"]])
+
+    def test_pr_closing_a_task_shows_on_the_task_and_its_epic(self):
+        snap = snapshot(pulls=[{"number": 97, "title": "T2 — d", "headRefName": "feat/d",
+                                "body": "Closes #52", "url": "p", "isCrossRepository": False}])
+        e = next(e for e in pipeline.build(snap)["epics"] if e["number"] == 50)
+        self.assertEqual(e["open_pulls"], [97])
+        t52 = next(t for t in e["task_list"] if t["number"] == 52)
+        self.assertEqual(t52["open_pulls"], [97])
+
+    def test_unreadable_file_is_a_data_gap(self):
+        snap = snapshot(read_errors=[{"where": "origin/main", "path": "docs/roadmap/archive/phases/phase-9.md",
+                                      "error": "not UTF-8"}])
+        m = pipeline.build(snap)
+        gap = next(f for f in m["findings"] if f["code"] == "file-unreadable")
+        self.assertEqual((gap["severity"], gap["subject"]["slug"]), ("warn", "archive"))
+        archive = next(r for r in m["roots"] if r["slug"] == "archive")
+        self.assertIn("fix-data", [a["kind"] for a in archive["next_actions"]])
+
     def test_tracker_unavailable_still_reports_plan_files(self):
         m = pipeline.build(snapshot(issues=[], tracker_error="gh failed"))
         self.assertFalse(m["tracker"]["ok"])
@@ -288,6 +344,15 @@ class BuildTests(unittest.TestCase):
         self.assertNotIn(pipeline.PLACEHOLDER, html)
         data = html.split('id="pipeline-data" type="application/json">', 1)[1].split("</script>", 1)[0]
         self.assertEqual(json.loads(data)["unlinked_open_issues"][-1]["number"], 90)
+
+    def test_html_payload_has_no_raw_less_than(self):
+        snap = snapshot()
+        snap["issues"].append(issue(91, "<!--<script>", "OPEN", ["bug"]))
+        with open(pipeline.VIEWER, encoding="utf-8") as fh:
+            html = pipeline.render_html(pipeline.build(snap), fh.read())
+        data = html.split('id="pipeline-data" type="application/json">', 1)[1].split("</script>", 1)[0]
+        self.assertNotIn("<", data)
+        self.assertEqual(json.loads(data)["unlinked_open_issues"][-1]["title"], "<!--<script>")
 
     def test_model_is_json_with_schema_version(self):
         self.assertEqual(json.loads(json.dumps(self.m))["schema_version"], 1)
@@ -336,6 +401,22 @@ def bundle(slug, status, found_on=("origin/main",)):
              "signoff": {"builder": None, "product": None}, "links": {"parent": None, "children": []}}
     return {"found_on": list(found_on), "files": {"state.json": json.dumps(state), "medium.md": "# Medium\n",
                                                    "parking-lot.md": PARKING, f"{slug}-prd.md": PRD}}
+
+
+class ReadFileTests(unittest.TestCase):
+    def test_non_utf8_and_failed_git_show_raise_what_collect_catches(self):
+        import subprocess
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "bad.md"), "wb") as fh:
+                fh.write(b"\xff\xfe caf\xe9\n")
+            with self.assertRaises(UnicodeDecodeError) as cm:
+                pipeline.read_file(d, "worktree", "bad.md")
+            self.assertEqual(pipeline._read_error(cm.exception), "not UTF-8")
+            subprocess.run(["git", "init", "-q", d], check=True)
+            with self.assertRaises(subprocess.CalledProcessError) as cm:
+                pipeline.read_file(d, "no-such-ref", "bad.md")
+            self.assertTrue(pipeline._read_error(cm.exception))
 
 
 class PrdTests(unittest.TestCase):
