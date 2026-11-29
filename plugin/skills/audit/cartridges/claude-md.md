@@ -33,6 +33,32 @@ auditors:
 `commit` = the HEAD when this CLAUDE.md was last validated.
 `scope` = which paths this CLAUDE.md is responsible for. Drift = files inside the scope changed since `commit`.
 
+## Mechanical check
+
+- **Recipe:** `check-docs`.
+- **Checks:** drift on every CLAUDE.md registered under `auditors.claude-md.files`. Script: `scripts/doc_staleness.py` beside the audit skill (stdlib Python 3, read-only, runs only `git` reads).
+- **Rule:** count commits since the entry's `commit` that touched its `scope` (git `:(glob)` pathspecs; no scope → the CLAUDE.md's directory). Edits to CLAUDE.md files don't count. Stale when the count exceeds `--max-commits` (default 5) or the oldest drifting commit is more than `--max-days` (default 30) older than HEAD. No drift → fresh at any age; age alone is the judgement audit's `max_age_days`. A stamp naming a missing commit (squash, rebase) is stale.
+- **Exit codes:** `0` fresh, or no `audit.yaml`; `1` stale docs, listed one per line (`STALE <file>: <reason>`); `2` couldn't run (unparseable `audit.yaml`, not a git repo). `--json` prints `{status, docs[], unregistered[]}`. Unregistered CLAUDE.md files are listed as notes and never fail: first registration needs a read.
+- **Enabled when:** the recipe exists and the script is vendored at `.ffflow/bin/doc_staleness.py`.
+
+**Vendoring.** The plugin's install path isn't stable, so a project's recipe never calls into it. `stack-init` copies the script to `.ffflow/bin/doc_staleness.py` and commits it. Re-copy after upgrading the plugin. Until `stack-init` does this, copy it by hand from `${CLAUDE_PLUGIN_ROOT}/skills/audit/scripts/doc_staleness.py`.
+
+```just
+# Fail if a registered CLAUDE.md's scope drifted past 5 commits or 30 days since its stamp
+check-docs:
+    python3 .ffflow/bin/doc_staleness.py --max-commits 5 --max-days 30
+```
+
+Change the thresholds in the recipe and its comment together. `audit.yaml` is the input, never the output: the check doesn't stamp.
+
+**From this skill**, run the plugin's own copy, so the audit works before vendoring:
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/audit/scripts/doc_staleness.py" --json
+```
+
+Use the project's recipe thresholds when it has a `check-docs` recipe. Each `stale` doc becomes a `freshness` finding (`"source": "mechanical"`). Step 2's drift sub-check then reads only those docs; the judgement audit adds coverage, age, sanity and whether a fresh-by-count doc still tells the truth.
+
 ## Inputs
 
 - Project root.
@@ -73,7 +99,7 @@ Walk every directory in the project. For each:
 
 ### 2. Freshness check
 
-For each CLAUDE.md in the state file:
+Run the mechanical check first (above); its stale list is the drift input. Then, for each CLAUDE.md in the state file:
 
 - Files inside `scope` changed since `commit`? → finding: `stale (drift)`.
 - More than `max_age_days` since `date`? → finding: `stale (age)`.

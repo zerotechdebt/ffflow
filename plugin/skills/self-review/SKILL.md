@@ -99,6 +99,7 @@ Run gates per level.
 - **L1**: above + `/audit --type claude-md` clean on touched docs.
 - **L2**: above + `/audit --type spec` clean on touched specs + `/audit --type char-tests` clean if any characterization tests are pinned to this spec.
 - **L3**: full `quality-gates` pass: structure / correctness / coverage / maintainability. Mutation testing for touched scope ≥ threshold.
+- **Any level**: `just check-architecture` and `just check-docs` pass, if the project has those recipes. Mechanical checks block wherever they're configured (`audit` §Mechanical checks).
 
 If any gate fails, fix or explain. Don't mark ready with known failures.
 
