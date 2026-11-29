@@ -17,7 +17,7 @@ Run several `work-issue` instances in parallel, one per issue, each in an isolat
 
 - A list of issue refs (`/work-fanout 101 102 103 104`, or `ENG-7 ENG-8` on Linear), **or**
 - An epic identifier (`/work-fanout --epic 100`) — discovers all open child task issues.
-- `.ffflow/config.yaml` — read for level, stack, capture backend, and the optional `branches:` and `tracker:` blocks.
+- `.ffflow/config.yaml` — read for level, stack, capture backend, and the optional `branches:`, `tracker:`, `review:` and `fanout:` blocks.
 
 ## Outputs
 
@@ -46,6 +46,16 @@ User can override with `--concurrency N`.
 
 The 2-PR checkpoint from `work-issue` applies across the whole fanout — when the **cumulative** PR count across subagents hits 2, the orchestrator (this skill) pauses for confirmation, regardless of which subagent created them. The `y/n/disable` semantics from `work-issue` apply here too: `disable` turns off checkpointing for the rest of the fanout run.
 
+### Same-file guard
+
+Two parallel tasks that edit the same file conflict at merge. The guard keeps them out of the same wave (the set of tasks running at once).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `fanout.same_file` | `serialize` | `serialize`: a task that shares a planned file with an earlier one waits until that one is done (step 5), and both checks below run. `warn`: no reordering, both checks warn. `off`: neither check runs. |
+
+A non-default value prints `fanout: same_file=<value> (from .ffflow/config.yaml)`. The script is `${CLAUDE_PLUGIN_ROOT}/skills/work-fanout/same_file.py`, stdin JSON in, JSON out.
+
 ### Stall detection
 
 A subagent that has been silent for **> 10 minutes** without producing a commit or a status message gets flagged as `stalled`. The orchestrator sends a single nudge ("you OK? status?"). If still silent after another 5 minutes, marks the task as `stalled` in the report and moves on.
@@ -57,6 +67,22 @@ A subagent that has been silent for **> 10 minutes** without producing a commit 
 - Direct issue IDs: use as-is.
 - `--epic N`: the cartridge's `list-children N open`.
 - Dedupe; sort by `depends_on` so prerequisites schedule first.
+
+### 1a. Same-file guard: planned files
+
+Skip when `fanout.same_file` is `off`. Otherwise, run the cartridge's `view` verb on each task, then:
+
+```bash
+python3 ${CLAUDE_PLUGIN_ROOT}/skills/work-fanout/same_file.py plan <<< '{"tasks": [{"id": "101", "body": "<body>", "depends_on": []}, …]}'
+```
+
+It reads the backticked paths under each body's scope sections (plan-breakdown's `## Behavioral scope` and `## Implementation scope`; never `## Out of scope`) and returns `files`, `unscoped`, `overlaps`, `added_deps` (each `task` waits for `after`) and `waves`.
+
+- **`serialize`**: add `added_deps` to the schedule and print each one: `serialized: 102 waits for 101 (both touch src/auth/signup.py)`. The script orders by dependencies, so an added edge never reverses one. If it still conflicts with what the user asked for (they named tasks to run together), or the script reports a dependency cycle, ask before spawning.
+- **`warn`**: print each overlap and spawn as before.
+- **`unscoped`** tasks name no files, so the guard can't see them. Say so once.
+
+Print the waves with the task list, before spawning.
 
 ### 2. Resume awareness
 
@@ -84,18 +110,35 @@ Follow that skill's protocol exactly. When you finish (PR opened or stalled), re
 Do NOT invoke /work-fanout again. Do NOT touch worktrees for other tasks.
 ```
 
+When `fanout.same_file` isn't `off`, or `review:` names a subagent reviewer the subagent can't spawn itself, add:
+```
+Stop after Phase 5. Report "ready for PR" with `git diff --name-only origin/<trunk>...HEAD`
+and wait for my go before Phase 6.
+```
+
+If a reviewer can't run inside the subagent, the orchestrator runs `self-review`'s reviewer port for that task in its worktree, sends the standing findings back, and gives the go once the required reviewers pass.
+
 Use background mode so the orchestrator can supervise without blocking.
 
 ### 4. Supervise
 
 Watch for completion notifications. For each subagent:
 
+- **Reports ready for PR** → the same-file check on actual files (below), then send the go.
 - **Reports PR opened** → mark done; increment global PR counter.
 - **Reports stalled/blocked** → mark stalled with reason.
 - **Silent > 10 min** → send nudge.
 - **Silent > 15 min** → mark stalled, move on.
 
 When global PR counter hits 2 between checkpoints: pause for "continue?" gate.
+
+**Same-file check on actual files.** Planned files are a forecast. Before giving a task the go, collect `git diff --name-only origin/<trunk>...HEAD` from its worktree and from every other worktree in this run with commits or an open PR, and run:
+
+```bash
+python3 ${CLAUDE_PLUGIN_ROOT}/skills/work-fanout/same_file.py actual <<< '{"changed": {"101": ["src/a.py"], "102": ["src/a.py", "src/b.py"]}}'
+```
+
+For each collision involving this task, warn before its PR opens (`collision: 102 and 101 both change src/a.py`) and have the subagent add `> Overlaps with #<other PR> on <files>; expect a merge conflict.` to its PR body. Don't hold the task: the warning is for whoever merges.
 
 ### 5. Schedule deps
 
@@ -116,6 +159,12 @@ work-fanout report (4 tasks):
   stalled:
     task-4 → silent for 17 min after Phase 2 — possible test framework issue
 
+  held (same file):
+    task-5 → waits for task-2 (src/auth/signup.py)
+
+  collisions:
+    task-2 and task-3 both change src/auth/policy.py
+
 Next:
   - review #202 for merge
   - look at #203's gate failures
@@ -130,7 +179,7 @@ Next:
 
 ## Edge cases
 
-- **Two tasks edit the same spec file**: merging will conflict. Flag at scheduling time; offer to serialize them rather than parallelize.
+- **Two tasks edit the same file** (spec or code): the same-file guard serializes them by default. Set `fanout.same_file: warn` to run them together anyway.
 - **All tasks fail the same way**: there's a system-level issue (stack, env, deps). Surface as a single error rather than four.
 - **An "epic" with 30 tasks**: default cap of 2 means it'll take many rounds. Tell the user the expected wall-clock estimate before starting, and suggest `--concurrency 4` if tasks are light.
 
