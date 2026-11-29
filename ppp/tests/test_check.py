@@ -80,7 +80,7 @@ class JsonReport(unittest.TestCase):
                                     cwd=FIXTURES / "pass-growth")
         self.assertEqual(code, 0)
         self.assertEqual(set(report), {"result", "prd", "words", "growth", "key_decisions", "questions",
-                                       "provisional", "xl_increments", "fails", "warns"})
+                                       "provisional", "xl_increments", "increments", "fails", "warns"})
         self.assertEqual(set(report["questions"]), {"open", "answered", "deferred", "dropped"})
         self.assertLess(report["growth"]["before"], report["growth"]["after"])
 
@@ -135,6 +135,20 @@ class Patterns(unittest.TestCase):
                 self.assertIn("TIME", {f.code for f in in_increments.fails}, s)
                 in_service = self._check({6: f"Turnaround is {s}."})
                 self.assertNotIn("TIME", {f.code for f in in_service.fails}, s)
+
+    def test_increments_without_ids_pass_with_a_note(self):
+        r = self._check({8: "1. **Queue (M):** one queue.\n2. **I18n pages (S):** translations."})
+        self.assertEqual([f.code for f in r.findings if f.code.startswith("INCREMENT")], [])
+        self.assertEqual(r.metrics["increments"], {"count": 2, "ids": []})
+        self.assertTrue(any("without I-n IDs" in n for n in r.notes))
+
+    def test_increment_id_forms(self):
+        r = self._check({8: "- **I-1 Queue (M):** one queue.\n- I-2 · Pages · S · translations · unlocks reach\n"
+                            "  - an indented note is not an increment"})
+        self.assertEqual(r.metrics["increments"], {"count": 2, "ids": ["I-1", "I-2"]})
+        self.assertNotIn("INCREMENT-IDS", {f.code for f in r.fails})
+        bad = self._check({8: "- **I-0 Queue (M):** one queue.\n- **I2 Pages (S):** translations."})
+        self.assertEqual([f.code for f in bad.fails].count("INCREMENT-IDS"), 2)
 
     def test_provisional_forms(self):
         self.assertEqual(len(prd_check.PROVISIONAL_RE.findall(

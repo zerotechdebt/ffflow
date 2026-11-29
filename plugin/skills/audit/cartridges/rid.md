@@ -1,3 +1,8 @@
+---
+name: rid
+port: audit
+ffflow: ">=0.5.0"
+---
 # Audit cartridge: RID traceability (L3)
 
 ## Purpose

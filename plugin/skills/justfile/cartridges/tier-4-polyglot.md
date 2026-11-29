@@ -1,3 +1,9 @@
+---
+name: tier-4-polyglot
+port: justfile
+ffflow: ">=0.5.0"
+provides: [contracts, integration, match]
+---
 # Justfile cartridge: Tier 4 — polyglot orchestration
 
 ## Purpose

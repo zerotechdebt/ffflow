@@ -39,6 +39,8 @@ Notably **not** outputs:
 ## Dependencies
 
 - The `stack` skill (consulted to propose stack defaults; cartridges for python, typescript, java, polyglot).
+
+**Cartridge lookup** (ports `stack`, named by `stack:`, and `tracker`, named by `capture:`). Look for `.ffflow/cartridges/<port>/<name>.md` in the project first, then the shipped cartridge; if the project's copy is used, print `cartridge <port>/<name>: project-local (.ffflow/cartridges/…)`. If a project-local cartridge's `ffflow:` range excludes this plugin's version, warn and use it anyway. Ports and manifest: [`docs/cartridges.md`](../../docs/cartridges.md). Offer project-local names alongside the shipped ones.
 - `stack-init` (optional follow-up if the user wants justfile/git-hooks/CI installed in the same session).
 
 ## Flow
@@ -55,6 +57,10 @@ Notably **not** outputs:
   - Multiple language signals → propose `stack: polyglot`.
 - Detect test/coverage tooling already in place (pytest, vitest, etc.) for the proposal.
 - Probe `gh auth status` (silent — `gh auth status >/dev/null 2>&1`). On success, capture the result for the next step.
+- Detect the branch model:
+  - Default branch: `gh repo view --json defaultBranchRef -q .defaultBranchRef.name` when `gh` is authenticated, else `git symbolic-ref --short refs/remotes/origin/HEAD` (strip `origin/`).
+  - Integration branch: `git ls-remote --heads origin integ integration develop dev`.
+  - Default branch `main` and no integration branch → propose no `branches:` block. Otherwise propose one (step 2).
 
 ### 2. Confirm with user
 
@@ -95,6 +101,37 @@ Proposed .ffflow/config.yaml:
 Accept (a), edit a field (e), or abort (x)?
 ```
 
+**When the branch model isn't plain `main`,** add a `branches:` block to the proposal and ask the user to confirm the trunk. Examples:
+
+```yaml
+# integration branch: every PR into integ; a release merges integ → main on a green full suite
+branches:
+  trunk: integ             # where work integrates; epic and issue branches start here
+  pr_base: integ           # default PR target; defaults to trunk
+  promotion:
+    kind: merge            # none | merge | tag
+    to: main               # kind: merge → the branch trunk merges into
+    requires: [full-suite] # gates that must be green on the promoted commit
+    approval: required     # required | none
+
+# trunk main, released by tag with approval
+branches:
+  trunk: main
+  promotion:
+    kind: tag
+    tag_pattern: "v*"
+    requires: [full-suite]
+    approval: required
+
+# default branch isn't main
+branches:
+  trunk: master
+```
+
+Every key is optional: `trunk` defaults to `main`, `pr_base` to `trunk`, `promotion.kind` to `none`. The work skills branch from `trunk` and open PRs into `pr_base`; they never promote. `promotion` records how trunk reaches production; the justfile's `promote` recipe and CI read it. When the trunk isn't GitHub's default branch, `Closes #N` never fires on PRs into it, so the work skills close issues explicitly after merge.
+
+Optional tracker settings (`tracker.transport`, `tracker.status_map`) are documented in `plan-capture`'s "Tracker protocol" section. Don't propose them unprompted; mention them when the user picks `jira` or `linear`, where an MCP connector or ticket transitions are common asks.
+
 Default level is **L1** (light hexagonal layering + defect-driven specs, no Gherkin or RIDs yet). L0 is a deliberate downgrade choice; L2/L3 are deliberate upgrades.
 
 **When the stack is `typescript-ui`,** also write the chosen lane to `.ffflow/stack.yaml` (the UI cartridge reads `ui_baseline` from there, not from `config.yaml`):
@@ -113,7 +150,7 @@ When the user picks L2 or L3, flip the corresponding entries in `features:` auto
 
 ### 2a. Honor the cartridge's `max_level`
 
-Before writing the config, check the chosen stack cartridge for a `max_level:` declaration. All current cartridges — `typescript`, `typescript-ui`, `python`, `java`, `rust` — reach `max_level: L3` (`typescript-ui` inherits its base's). Every supported stack reaches every level.
+Before writing the config, check the chosen stack cartridge (shipped or project-local) for a `max_level:` declaration in its `## Dimensions` block. All current cartridges — `typescript`, `typescript-ui`, `python`, `java`, `rust` — reach `max_level: L3` (`typescript-ui` inherits its base's). Every supported stack reaches every level.
 
 specdrive (the L3 RID-traceability tool) is a **language-agnostic CLI**: it audits Gherkin `.feature` files and JUnit XML, not your source, and is distributed on npm. So L3 on a Python/Java/Rust project just needs Node/npm available to run `npx specdrive` — there is no PyPI / Maven Central / crates.io requirement, and no reason to cap these stacks at L2. (`stack-init` checks for `npx` at L3 and prompts to install Node if it's missing.)
 
@@ -140,7 +177,7 @@ Write the managed block into the project's root `CLAUDE.md`. If no root CLAUDE.m
 
 **Idempotency:** if the markers already exist, replace only what's between them. Never touch a byte outside. If the markers are missing or malformed, rewrite the block whole.
 
-This is the canonical text. `upgrade-ffflow` refreshes it from here, so this block is the single source of truth — update it here and the upgrade path follows automatically:
+This is the canonical text. `upgrade-ffflow` refreshes it from here, so this block is the single source of truth — update it here and the upgrade path follows automatically. The marker's version is the release that last changed this text; bump it with the text, not with every release:
 
 ```markdown
 <!-- ffflow:beliefs v0.4.3 — managed by /fff:upgrade-ffflow. Edits inside this block are overwritten. -->

@@ -1,3 +1,8 @@
+---
+name: tech-debt
+port: audit
+ffflow: ">=0.5.0"
+---
 # Audit cartridge: tech-debt (zero-tech-debt + yagni enforcement)
 
 ## Purpose

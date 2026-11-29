@@ -74,7 +74,8 @@ Greenfield and brownfield share the same flow at this level — the divergence i
 
 1. **`/init-ffflow`** — write `.ffflow/config.yaml`, prompt for level/stack/capture.
 1a. **Cartridge-availability check.** Before running `/stack-init`, verify cartridges exist for the configured stack(s):
-    - Single-stack project: confirm `skills/stack/cartridges/<stack>.md` exists. If missing, refuse to proceed with a clear list of available cartridges.
+    - **Cartridge lookup** (port `stack`, named by `stack:`). Look for `.ffflow/cartridges/<port>/<name>.md` in the project first, then the shipped cartridge; if the project's copy is used, print `cartridge <port>/<name>: project-local (.ffflow/cartridges/…)`. If a project-local cartridge's `ffflow:` range excludes this plugin's version, warn and use it anyway. Ports and manifest: [`docs/cartridges.md`](../../docs/cartridges.md).
+    - Single-stack project: confirm `stack/<stack>` resolves (project-local or `skills/stack/cartridges/<stack>.md`). If missing, refuse to proceed with a clear list of available cartridges (`/fff:cartridges list`).
     - Polyglot project: walk `polyglot.subprojects[].stack` and verify each. For any missing, prompt: **abort**, **downgrade subproject to a supported stack**, or **proceed with custom** (in which case stack-init will install only the baseline justfile/hooks/CI for that subproject; the user fills in the language-specific bits).
     - Also verify the configured `level` is at or below each cartridge's declared `max_level`. If the user requested L3 but the cartridge tops out at L2, surface the same gap-handling prompt from `init-ffflow` §2a (drop level, use polyglot, or proceed with silent skip).
 2. **`/stack-init`** — install stack deps + justfile + git hooks + CI workflow (idempotent; non-destructive on existing projects).

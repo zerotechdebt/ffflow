@@ -4,6 +4,16 @@ All notable changes to the `ppp` plugin. Versions track `ppp/.claude-plugin/plug
 
 ---
 
+## [0.3.0] — 2026-11-29
+
+**Bundle format: additive.** Increments gain stable IDs (`I-n`). A bundle without them still passes `check.py` unchanged, with a note; nothing in flight has to change. To adopt IDs, a seat numbers the increments `I-1, I-2, …` in their current order in one turn.
+
+### Added
+- **Increment IDs.** Each increment in §8 is one bullet starting with its ID: `- **I-2 Status page (L):** …; unlocks …`. IDs are assigned once and never renumbered; reordering moves the bullet, not the ID; a removed increment's ID is retired and never reused (process rule 10, template §8). Planning tools can now say which plan delivers which increment.
+- **New check codes:** `INCREMENT-IDS` (a malformed ID, a duplicate, or an entry without an ID once any entry has one) and `INCREMENT-IDS-REUSED` (with `--prev`: an ID new in this version is not above the previous version's highest; it compares only with `--prev`, so the SKILL.md documents the gap). A PRD with no IDs at all gets a note, not a warning. Fixtures for each, and one for a retired ID.
+- **`--json` reports `increments`:** `{"count": n, "ids": ["I-1", …]}`. Additive; existing keys are unchanged.
+- The design PRD (`docs/prds/ppp/`) gives its increments IDs and states the rule as R-19.
+
 ## [0.2.0] — 2026-10-13
 
 **Breaking.** The convergence rule, sign-off values and question resolutions change. A bundle already in flight must replace any conditional sign-off (the removed third value, in `state.json` and memos) with `yes` or `no`, turning each condition into a change made in a turn, and rewrite every answered question's Resolution as a pointer (`→ R-n` or `→ §n`, ≤ 15 words) with the answer moved into the PRD. Calls to `check.py --closing` become `--agree` (agreement turn) or `--ratify`.

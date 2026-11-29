@@ -1,3 +1,8 @@
+---
+name: python
+port: stack
+ffflow: ">=0.5.0"
+---
 # Stack cartridge: Python
 
 ## Purpose

@@ -111,11 +111,27 @@ What's different:
 - Separate working directory.
 - Changes don't affect parallel worktrees.
 
+## Local runtime per worktree
+
+Parallel worktrees that each start a database and an app collide on ports, container names and database names. With `runtime.kind: compose` in `.ffflow/stack.yaml`, the justfile's `dev-up` / `dev-down` derive all three from the worktree directory (recipes: the `justfile` skill's `tier-3-advanced/runtime/compose.md`):
+
+| | Main checkout | `worktrees/task-101` |
+|---|---|---|
+| Compose project | `<repo>` | `<repo>-task-101` |
+| Host ports | defaults | defaults + a stable per-worktree offset (hash of the name; override with `FFFLOW_PORT_OFFSET`) |
+| Database | `<repo>` | `<repo>_task_101` |
+
+- `just dev-up` starts this worktree's services, waits for health, then runs `just seed`.
+- `eval "$(just dev-env)"` puts the same values in your shell, for the app's dev server or a test run.
+- `just dev-down` stops them; `just dev-down --volumes` also drops the data.
+
+Nothing is configured per worktree: create it, `cd` in, `just dev-up`. Absent `runtime` (or `kind: none`) means no runtime recipes; worktrees work as before.
+
 ## Cleanup discipline
 
 When a task's PR is **merged**:
 1. The orchestrator (`work-fanout`) offers to remove the worktree.
-2. User confirms; worktree is removed.
+2. User confirms. With `runtime.kind: compose`, run `just dev-down --volumes` inside the worktree first, so its containers and volumes don't outlive it; then remove the worktree.
 
 When a task is **stalled or failed**:
 1. The worktree is retained for inspection.
@@ -129,10 +145,12 @@ Don't auto-remove. Lost worktrees with uncommitted changes are unrecoverable.
 - **Changes not showing** — check `pwd` and `git branch`. Worktrees are easy to lose track of.
 - **`git worktree remove` fails with "contains modified files"** — review the changes in that worktree. If they should be saved, commit them first. Only use `--force` if you're sure.
 - **A worktree directory exists but `git worktree list` doesn't show it** — `git worktree prune`, then recreate.
+- **`dev-up` fails with "port is already allocated"** — two worktree names hashed to the same offset, or something else holds the port. Set `FFFLOW_PORT_OFFSET` (a multiple of 10) for this worktree and retry.
 
 ## Anti-patterns
 
 - Worktrees outside `worktrees/` — breaks orchestrator assumptions.
 - Naming worktrees with the date or session ID — they're per-task, not per-session.
 - Sharing state between worktrees via symlinks or shared dirs. The whole point is isolation.
+- A compose file with fixed host ports, `container_name:` or a top-level `name:`. Every worktree then fights over the same ones.
 - Force-removing without checking for uncommitted changes.

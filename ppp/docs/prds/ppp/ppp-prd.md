@@ -73,6 +73,7 @@ prescribing the collaboration medium (agreed per PRD); replacing human sign-off.
 | R-16 | Status distinguishes drafting, converged (an agreement turn, zero open, check clean, every finding answered) and ratified (converged, every seat signed off yes, nothing provisional, the medium's commit act done); only the facilitator sets it | Lead 3 |
 | R-17 | Portfolio status lists every planning entry across all PRDs and every routed idea with no PRD | Lead 3 |
 | R-18 | Skills read, write and hand off as the bundle's medium record says; the check runs on a local copy whatever the medium | Seat 1 |
+| R-19 | Every increment carries an ID (I-n) assigned once, never renumbered and retired when removed; the check fails on malformed, duplicate or reused IDs | Seat 2 |
 | R-19 | Every skill is idempotent and resumes from state on disk | Seat 1 |
 | R-20 | A converged PRD is valid input to a planning step without edits | Lead 4 |
 | R-21 | Starting a PRD accepts a pointer to a medium document and records its instructions as the medium record; with none given, the worked example is offered and confirmed | Lead 2 |
@@ -99,13 +100,13 @@ prescribing the collaboration medium (agreed per PRD); replacing human sign-off.
 | Parked items routed | parked entries with a kind and destination | parking lots | n/a | 100% |
 
 ## 8. Increments
-1. **Process kit (S):** process document, templates, seat briefs. Usable by hand today.
-2. **Check (M):** the mechanical rules as a tool; unlocks enforced turns.
-3. **Turn and retro skills (M):** prd-start, prd-turn, prd-retro, prd-data; unlocks full rounds.
-4. **Portfolio (M):** prd-status and prd-split; unlocks many PRDs at once and routing between them.
-5. **Worked-example medium (S):** the repo and draft-PR protocol, offered by prd-start; unlocks a
+- **I-1 Process kit (S):** process document, templates, seat briefs. Usable by hand today.
+- **I-2 Check (M):** the mechanical rules as a tool; unlocks enforced turns.
+- **I-3 Turn and retro skills (M):** prd-start, prd-turn, prd-retro, prd-data; unlocks full rounds.
+- **I-4 Portfolio (M):** prd-status and prd-split; unlocks many PRDs at once and routing between them.
+- **I-5 Worked-example medium (S):** the repo and draft-PR protocol, offered by prd-start; unlocks a
    first real PRD with no new service.
-6. **Medium documents (S each, on demand):** published medium documents that prd-start takes as its
+- **I-6 Medium documents (S each, on demand):** published medium documents that prd-start takes as its
    argument; no plugin change needed.
 
 ## 9. Risks

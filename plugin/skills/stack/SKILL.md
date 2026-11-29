@@ -24,6 +24,8 @@ This skill is the reference for that model. Other skills (`stack-init`, `stack-a
 
 Each cartridge declares its dimensions in a YAML block at the top, plus directory conventions, justfile recipe additions per level, and references to its config templates. Load the cartridge whose name matches `.ffflow/config.yaml stack:`.
 
+**Cartridge lookup** (port `stack`, named by `stack:`). Look for `.ffflow/cartridges/<port>/<name>.md` in the project first, then the shipped cartridge; if the project's copy is used, print `cartridge <port>/<name>: project-local (.ffflow/cartridges/…)`. If a project-local cartridge's `ffflow:` range excludes this plugin's version, warn and use it anyway. Ports and manifest: [`docs/cartridges.md`](../../docs/cartridges.md). A project-local stack keeps its templates beside it, in `.ffflow/cartridges/stack/<name>-templates/`, and says so in the cartridge. The `## Dimensions` block's `stack:`, `extends:` and `max_level:` are part of the port contract.
+
 ## The dimension model
 
 Every cartridge declares the same dimensions (with stack-specific values):
@@ -63,6 +65,24 @@ source_globs:
 ```
 
 The justfile's `_member_paths` recipe respects this override when present. Use sparingly — the native path covers the vast majority of cases. If you find yourself reaching for this often, that's a signal the project's layout is fighting the package manager and worth straightening out at that level instead.
+
+### Port keys
+
+`.ffflow/stack.yaml` also carries the toolchain-level port keys. They choose recipe bodies, not dimensions, and live with the `justfile` skill (Ports section):
+
+```yaml
+justfile_maturity: 2
+compliance:                  # Tier 2 scanners
+  vulns_threshold: high
+  evidence_dir: compliance/evidence
+deploy:
+  target: none               # none | k8s-gcp | ecs-aws | vercel
+  environments: [staging, prod]
+runtime:
+  kind: none                 # none | compose
+```
+
+All optional; absent means pre-0.5.0 behavior. Write the mappings in block style as above; only leaf values may be flow lists or maps (`[staging, prod]`), because the justfile's `_yaml` helper reads keys by indentation. The branch model, affected adapter and test tiers are project-level and live in `.ffflow/config.yaml`.
 
 ## Per-level expectations
 

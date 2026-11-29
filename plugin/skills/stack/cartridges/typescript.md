@@ -1,3 +1,8 @@
+---
+name: typescript
+port: stack
+ffflow: ">=0.5.0"
+---
 # Stack cartridge: TypeScript
 
 ## Purpose

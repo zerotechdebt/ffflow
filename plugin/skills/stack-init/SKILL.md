@@ -16,7 +16,8 @@ Absorbs the former `justfile-init` skill — justfile bootstrapping happens here
 
 ## Inputs
 
-- `.ffflow/config.yaml` — read for level, stack. If absent, run `init-ffflow` first.
+- `.ffflow/config.yaml` — read for level, stack. If absent, run `init-ffflow` first. Optional port keys: `branches`, `affected`, `test_tiers`.
+- `.ffflow/stack.yaml` — optional `justfile_maturity` and port keys `compliance`, `deploy`, `runtime` (see the `justfile` skill's Ports section).
 - Optional `--stack <name>` to override the configured stack.
 - Optional `--check` — dry-run, report-only. Compute the plan and print it without writing anything. Useful for "what would change?" preview.
 - Optional `--yes` — skip per-item confirmation. The skill still computes and reports the plan; it just applies without asking. Useful for refresh re-runs after the user has already vetted the diff.
@@ -26,7 +27,8 @@ Absorbs the former `justfile-init` skill — justfile bootstrapping happens here
 ## Outputs
 
 - Stack config files (`pyproject.toml`, `tsconfig.json`, etc.).
-- `justfile` with level-appropriate recipes (`justfile` baseline + level patterns).
+- `justfile` with level-appropriate recipes (`justfile` baseline + level patterns), the port recipes its config asks for, and the mechanical audit checks (`check-architecture`, `check-docs`).
+- `.ffflow/bin/doc_staleness.py`, vendored from the audit skill (§4d).
 - `.git/hooks/pre-commit` and `pre-push` (via `git-hooks` skill).
 - `.github/workflows/ffflow-ci.yml` (via `ci-gates` skill).
 - Initial spec directory structure.
@@ -37,6 +39,8 @@ Absorbs the former `justfile-init` skill — justfile bootstrapping happens here
 - The `stack` skill (specifically the cartridge matching `.ffflow/config.yaml stack:`).
 - The `justfile` skill (baseline + a cartridge per tier up to `justfile_maturity` in `.ffflow/stack.yaml`).
 - `git-hooks` and `ci-gates` for hooks and CI workflow.
+
+**Cartridge lookup** (ports `stack`, `justfile`, `affected`, `deploy-target`, `runtime`; each name comes from its config value, per the doc's Ports table). Look for `.ffflow/cartridges/<port>/<name>.md` in the project first, then the shipped cartridge; if the project's copy is used, print `cartridge <port>/<name>: project-local (.ffflow/cartridges/…)`. If a project-local cartridge's `ffflow:` range excludes this plugin's version, warn and use it anyway. Ports and manifest: [`docs/cartridges.md`](../../docs/cartridges.md). For a tier, resolve the concept (`justfile/tier-2-security`) and the stack's part (`justfile/tier-2-security/<stack>`) separately: a project may override or add either.
 
 ## Idempotency
 
@@ -67,6 +71,8 @@ Build a list of actions, each marked `create | update | skip`:
 ```
 - create pyproject.toml (stack config, level-aware baseline)
 - update justfile (add Tier 1 patterns: complexity, loc, duplicates)
+- update justfile (add check-architecture, check-docs)
+- create .ffflow/bin/doc_staleness.py (vendored from the audit skill)
 - create .git/hooks/pre-commit
 - skip .github/workflows/ci.yml (existing custom workflow)
 - create specs/ directory
@@ -108,7 +114,7 @@ Apply in this order:
 
      Do not treat this as a reason to drop the project below L3 — install Node instead. (For TypeScript projects `npx`/`pnpm` is already present.)
 3. Spec directory.
-4. Justfile (sourced from the `justfile` skill — baseline + tier cartridges).
+4. Justfile (sourced from the `justfile` skill — baseline + tier cartridges + port recipes, §4e), then the mechanical checks (§4d).
 5. Git hooks (via `git-hooks`).
 6. CI workflow (via `ci-gates`).
 
@@ -172,6 +178,31 @@ then re-run the install.
 
 Don't approve unlisted packages on the user's behalf. A build script runs arbitrary code at install time.
 
+### 4d. Mechanical audit checks
+
+Make the `audit` skill's two mechanical checks runnable in the project, so hooks and CI can call them (see the `audit` skill's architecture and claude-md cartridges for the contracts):
+
+1. **Vendor the doc-staleness script.** Copy `${CLAUDE_PLUGIN_ROOT}/skills/audit/scripts/doc_staleness.py` to `.ffflow/bin/doc_staleness.py`, to be committed with the rest. The plugin's install path isn't stable, so the project's recipe never calls into it. If the file exists and differs from the plugin's copy, show the diff and ask before replacing it (a newer plugin ships a newer script; a local edit is the project's).
+2. **Add `check-docs`** from the claude-md cartridge (`python3 .ffflow/bin/doc_staleness.py --max-commits 5 --max-days 30`). It exits `0` when there's no `.ffflow/audit.yaml` yet, so it's safe on a fresh project.
+3. **Add `check-architecture`** from the architecture cartridge for the stack: import-linter (Python) or dependency-cruiser (TypeScript). Each is a no-op that prints `check-architecture: no layer rules configured` until a rules file exists. Java and Rust get the no-op recipe. Don't write a layer-rules config here; that's an architecture decision (`/fff:audit --type architecture` and the `hexagonal-architecture` rulebook).
+
+Keep an existing `check-docs` or `check-architecture` recipe as it is. Hooks and CI pick both up because they check whether each recipe exists.
+
+### 4e. Port recipes
+
+Read the port keys and add the recipes each one needs, from the `justfile` skill's cartridges (resolved by the cartridge lookup above). Absent keys add nothing. When a recipe body comes from a non-default config value, say so in the plan: `affected: adapter=turborepo (from .ffflow/config.yaml)`.
+
+| Config | Adds | From |
+|---|---|---|
+| any port key | `set positional-arguments` at the top, `_yaml` (and `_pr_base` when `branches` or `affected` is read) | `justfile` skill, Ports |
+| Tier 3, or `affected.adapter` | `_affected-base`, `affected` (adapter's body), `test-smart` | `cartridges/affected.md` + `affected/<adapter>.md` |
+| `test_tiers` | `test-tier` | `cartridges/test-tiers.md` |
+| Tier 2 | the shared helpers, `secrets`, `alias lic := licenses` (rename an existing `lic` recipe to `licenses`) | `cartridges/tier-2-security.md` + the stack's file |
+| `deploy.target` ≠ `none` | `_deploy-guard`, `deploy` (target's body), `promote` | `tier-3-advanced.md` + `targets/<target>.md` |
+| `runtime.kind: compose` | `runtime_ports`, `dev-env`, `dev-up`, `dev-down`, a `seed` stub | `tier-3-advanced/runtime/compose.md` |
+
+With `compliance.evidence_dir` set, add the folder to `.gitignore` unless the user wants evidence committed. With `runtime.kind: compose` and no compose file, offer the cartridge's example; never overwrite an existing one. Fill `runtime_ports` from the compose file's published ports.
+
 ### 4b. Seed CLAUDE.md for scaffolding it created
 
 When this run created a directory that meets the `claude-md` cartridge's significance criteria — a spec directory, a `.storybook/`, a new source-layout skeleton, `.ffflow/` itself — seed a short CLAUDE.md in it. Two or three lines is the target: what lives here, and the rule that governs it.
@@ -189,7 +220,8 @@ Run `just check-all`. Report results. If it fails, surface the failure clearly �
 ```
 ✓ stack-init complete (level=L1, stack=python)
   pyproject.toml       written
-  justfile             updated (added: complexity, loc, duplicates, slowtests)
+  justfile             updated (added: complexity, loc, duplicates, slowtests, check-architecture, check-docs)
+  .ffflow/bin/doc_staleness.py  vendored
   pre-commit hook      installed
   pre-push hook        installed
   .github/workflows/ffflow-ci.yml  written
@@ -218,6 +250,8 @@ Replaces the former `/justfile-init upgrade <pattern>` flow:
 /stack-init upgrade <pattern>   # add one specific pattern without full upgrade
 ```
 
+**After a plugin upgrade**, a re-run re-copies `.ffflow/bin/doc_staleness.py` when the plugin's copy changed (diff shown, then confirm). `stack-assess` reports when the vendored copy is stale.
+
 `<pattern>` is one of the justfile tier cartridges: `quality` (Tier 1), `security` (Tier 2), `advanced` (Tier 3), `polyglot` (Tier 4). Each loads its cartridge from the `justfile` skill. Adding a whole tier raises `justfile_maturity` in `.ffflow/stack.yaml` to that tier; adding single recipes does not.
 
 ## Anti-patterns
@@ -228,6 +262,8 @@ Replaces the former `/justfile-init upgrade <pattern>` flow:
 - Treating missing `.ffflow/config.yaml` as a license to assume defaults. Tell the user to `init-ffflow` first.
 - Creating a significant directory and leaving it undocumented. Scaffolding a dir without seeding its CLAUDE.md just manufactures an audit finding for later (§2.10).
 - Retrofitting CLAUDE.md across directories this run didn't create. That's `/fff:audit --type claude-md --fix`.
+- A `check-docs` recipe that calls `${CLAUDE_PLUGIN_ROOT}`. Vendor the script; the plugin path differs per machine.
+- Writing a layer-rules config to make `check-architecture` "do something". The rules are the project's decision.
 
 ## Friction addressed
 

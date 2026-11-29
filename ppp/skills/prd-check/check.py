@@ -82,6 +82,9 @@ SECTION_REF_RE = re.compile(r"§\s*(\d+)")
 F_ID_RE = re.compile(r"^\**(F-\d+)\**$")
 FINDINGS_HEADING_RE = re.compile(r"^#+\s*Facilitator findings\b|^\*\*Facilitator findings:?\*\*", re.I)
 CLEARED_RE = re.compile(r"^\*\*Provisional cleared:?\*\*:?\s*(.*)$", re.I)
+INCREMENT_ITEM_RE = re.compile(r"^(?:\d+\.|[-*])[ \t]+(.*)$")  # top-level list items only
+INCREMENT_ID_RE = re.compile(r"^\**[ \t]*(I-[1-9]\d*)(?![\w-])")
+INCREMENT_ID_LIKE_RE = re.compile(r"^\**[ \t]*(I(?:[-_ ]\d[\w-]*|\d+(?!\w)))")
 
 
 class InputError(Exception):
@@ -186,6 +189,19 @@ def same_text(a, b):
 def question_ids(text):
     return {m.group(1) for _, cells in table_rows(sections(text).get(QUESTIONS_SECTION, []))
             if (m := Q_ID_RE.match(cells[0]))}
+
+
+def increment_ids(text):
+    """(line, I-id or None, malformed text or None) for each top-level entry under ## 8. Increments."""
+    out = []
+    for i, line in sections(text).get(INCREMENTS, [])[1:]:
+        m = INCREMENT_ITEM_RE.match(line)
+        if not m:
+            continue
+        good = INCREMENT_ID_RE.match(m.group(1))
+        like = None if good else INCREMENT_ID_LIKE_RE.match(m.group(1))
+        out.append((i, good.group(1) if good else None, like.group(1) if like else None))
+    return out
 
 
 def summary_findings(text):
@@ -468,6 +484,31 @@ def check(prd_path, parking_path, shared_dir, prev=None, memo=None, agree=False,
                 r.fail("PROVISIONAL-CLEARED", f"{cleared} provisional values cleared but the memo justifies "
                        f"{len(ok)}; each needs an evidence link or the role whose authority settles it",
                        Path(memo).name if memo else prd_name)
+    # increment IDs: optional (a PRD from before IDs gets a note), but once used, every entry has a
+    # unique, well-formed I-n, and a new ID is never one a previous version could have retired
+    incs = increment_ids(prd)
+    ids = [x for _, x, _ in incs if x]
+    if incs and not ids and not any(bad for _, _, bad in incs):
+        r.notes.append(f"increments: {len(incs)} without I-n IDs; give each one (I-1, I-2, … in list order)")
+    else:
+        seen = set()
+        for i, inc_id, bad in incs:
+            if bad:
+                r.fail("INCREMENT-IDS", f"'{bad}' is not an increment ID; write I-n (I-1, I-2, …)", prd_name, i)
+            elif inc_id is None:
+                r.fail("INCREMENT-IDS", "increment has no I-n ID; once one has an ID, all do", prd_name, i)
+            elif inc_id in seen:
+                r.fail("INCREMENT-IDS", f"{inc_id} is used twice; IDs are unique", prd_name, i)
+            seen.add(inc_id)
+        if incs:
+            r.notes.append(f"increments: {len(incs)} ({', '.join(ids)})")
+    if prev_text is not None:
+        before = [x for _, x, _ in increment_ids(prev_text) if x]
+        top = max((int(x[2:]) for x in before), default=0)
+        reused = sorted({x for x in ids if x not in before and int(x[2:]) <= top}, key=lambda x: int(x[2:]))
+        if reused:
+            r.fail("INCREMENT-IDS-REUSED", f"{', '.join(reused)} new since --prev but not above I-{top}; IDs are "
+                   "never renumbered, and a removed increment's ID is retired", prd_name)
     if ratify and provisional:
         r.fail("PROVISIONAL", f"{provisional} [provisional] values remain; a ratified PRD has none", prd_name)
 
@@ -525,6 +566,7 @@ def check(prd_path, parking_path, shared_dir, prev=None, memo=None, agree=False,
         "questions": counts,
         "provisional": provisional,
         "xl_increments": xl,
+        "increments": {"count": len(incs), "ids": ids},
     }
     return r
 

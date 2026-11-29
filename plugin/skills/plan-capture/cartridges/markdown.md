@@ -1,16 +1,22 @@
+---
+name: markdown
+port: tracker
+ffflow: ">=0.5.0"
+provides: [create-epic, create-task, link, view, list-children, comment, transition, close]
+---
 # Capture cartridge: Markdown (file-based)
 
 ## Purpose
 
-Local backend for the capture protocol. No external dependencies — task work items are markdown files in the repo. Good for solo projects, offline work, or repos where GitHub/Linear/Jira isn't appropriate.
+Local backend for the tracker protocol defined in `plan-capture`. No external dependencies — task work items are markdown files in the repo. Good for solo projects, offline work, or repos where GitHub/Linear/Jira isn't appropriate.
 
-Implements the protocol defined in `plan-capture`. The "API" here is filesystem writes.
+The "API" here is filesystem reads and writes.
 
 This cartridge owns the **task layer** only. The **roadmap layer** is plan-capture's own concern and always lands in `docs/roadmap/<slug>/` regardless of cartridge.
 
 ## When to invoke
 
-Called by `plan-capture` when `.ffflow/config.yaml` has `capture: markdown`.
+Loaded by `plan-capture`, `work-issue`, `work-epic` and `work-fanout` when `.ffflow/config.yaml` has `capture: markdown`.
 
 ## Concept mapping
 
@@ -22,6 +28,8 @@ Called by `plan-capture` when `.ffflow/config.yaml` has `capture: markdown`.
 | Spec back-link | Inline in task body |
 | Roadmap back-link | `Roadmap: docs/roadmap/<slug>/phases/phase-N.md` line in working notes |
 | Index | `docs/tasks/<slug>/TASKS.md` |
+| Status | `**Status:**` line at the top of the file, mirrored in `TASKS.md` |
+| Comment | Entry under a `## Comments` section at the end of the file |
 
 ## Output layout
 
@@ -52,7 +60,64 @@ Two sibling subtrees under `docs/`:
 
 For single-slice plans (no roadmap), there are no phase directories: the cartridge writes `docs/tasks/<slug>/EPIC.md` and `docs/tasks/<slug>/task-N.md` directly.
 
-## "API" specifics
+## Capabilities
+
+```yaml
+sub_issues: no                  # epic membership is the directory
+project_fields: yes             # the **Status:** line
+closes_keyword: no
+issue_ref: '^[^\s]+\.md$'
+transports: [file]
+```
+
+- `issue_ref`: a repo-relative path to a task or epic file, e.g. `docs/tasks/<slug>/phase-2/task-1.md`.
+- `transports`: plain file access. `tracker.transport` is ignored.
+
+## Verbs
+
+Every write is staged, never committed (see Conventions). On a work branch, the work skill's next commit carries it.
+
+### create-epic
+
+Write the epic file per **Create epic file** below. The ref is its path. On re-capture, rewrite the body and keep the `**Status:**` line.
+
+### create-task
+
+Write the task file per **Create each task file** below and add its `TASKS.md` row. The ref is its path. On re-capture, rewrite the body and keep the `**Status:**` line and any `## Comments`.
+
+### link
+
+Add the prerequisite to the dependent's `**Depends on:**` line (`task-X` in the same phase, `phase-Q/task-X` across phases) and to its `TASKS.md` row.
+
+### view
+
+Read the file. Title is the `# ` heading; state is the `**Status:**` value. `done`, or the value of `tracker.status_map.done` when that's set, is done (`close` writes either); anything else is open.
+
+### list-children
+
+Epic ref is the epic file. List the `task-*.md` files in its directory, with title and `**Status:**`. For `open`, drop those that are done, by `view`'s rule: `done` or the `tracker.status_map.done` value.
+
+### comment
+
+Append `- <YYYY-MM-DD>: <text>` under `## Comments` at the end of the file, creating the section if absent.
+
+### transition
+
+Set `**Status:**` to `status_map.<key>` and update the `TASKS.md` row to match. A map in this backend's vocabulary:
+
+```yaml
+tracker:
+  status_map:
+    in_progress: in-progress
+    in_review: in-review
+    done: done
+```
+
+### close
+
+Skip if `view` says done. Otherwise run `comment`, then set `**Status:**` to `status_map.done` if set, else `done`, and update the `TASKS.md` row.
+
+## Capture specifics
 
 ### Create epic file (`docs/tasks/<slug>/phase-P/EPIC.md`, or `EPIC.md` for single-slice)
 
@@ -122,9 +187,9 @@ For single-slice plans, no `roadmap` key; `phases` is one implicit phase.
 
 ## Status tracking
 
-Markdown is the tracker. Status lives at the top of each task file (`**Status:** open | in-progress | done | blocked`) and is mirrored in the per-slug `TASKS.md`.
+Markdown is the tracker. Status lives at the top of each task file (`**Status:** open | in-progress | in-review | done | blocked`) and is mirrored in the per-slug `TASKS.md`.
 
-`/work-issue` updates the task file's status on entry (`in-progress`) and on PR creation (`done` once merged, after manual confirmation).
+The work skills move it only through the verbs: `close` sets `done` after a human confirms the merge, and `transition` sets `in-progress` / `in-review` only when `tracker.status_map` maps them.
 
 ## Conventions
 

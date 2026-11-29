@@ -32,7 +32,7 @@ The roadmap layer always runs, regardless of which task backend is configured. R
 - Path to a plan directory. Either:
   - **Roadmap plan** in `roadmap-complete` state (contains `roadmap.md` + `phases/`).
   - **Single-slice plan** in `breakdown-complete` state (contains `plan.md` + `tasks/`).
-- `.ffflow/config.yaml` — read for `capture` backend choice.
+- `.ffflow/config.yaml` — read for `capture` backend choice and the optional `tracker:` block (see [Tracker protocol](#tracker-protocol-verbs)).
 
 ## Outputs
 
@@ -58,6 +58,10 @@ The task-layer protocol is the same for all targets. API specifics live in cartr
 | `markdown` | `cartridges/markdown.md` | `docs/tasks/<slug>/` in the repo |
 
 Load only the cartridge matching `.ffflow/config.yaml capture:`. If the configured backend's cartridge is missing or unreadable, refuse and tell the user.
+
+**Cartridge lookup** (port `tracker`, name = the `capture:` value). Look for `.ffflow/cartridges/<port>/<name>.md` in the project first, then the shipped cartridge; if the project's copy is used, print `cartridge <port>/<name>: project-local (.ffflow/cartridges/…)`. If a project-local cartridge's `ffflow:` range excludes this plugin's version, warn and use it anyway. Ports and manifest: [`docs/cartridges.md`](../../docs/cartridges.md). A project-local cartridge may add a backend fff doesn't ship: `capture: youtrack` loads `.ffflow/cartridges/tracker/youtrack.md`.
+
+Each cartridge is the tracker's adapter for every FFFlow skill, not just capture: it defines the eight verbs of the [tracker protocol](#tracker-protocol-verbs), which `work-issue`, `work-epic` and `work-fanout` also call.
 
 The roadmap layer is **not cartridge-specific** — it always commits to `docs/roadmap/<slug>/` regardless of which task backend is configured.
 
@@ -88,7 +92,7 @@ This contract matters because `phases/phase-N.md` is committed to the repo at `d
 
 ### 2. Load the cartridge
 
-Read `cartridges/<capture-value>.md`. If missing, stop. Do not silently fall back — the user chose their backend for a reason.
+Resolve `tracker/<capture-value>` by the cartridge lookup above. If neither copy exists, stop. Do not silently fall back — the user chose their backend for a reason.
 
 ### 3. Idempotency check
 
@@ -221,11 +225,59 @@ Every cartridge implements the same contract. The protocol is defined here; each
 - **Ordinal prefix is required.** Every task title carries its `T<N>` ordinal. After capture, verify each created/updated title matches `^T\d+ — ` and refuse — reporting the offenders — if any lack it. This is what makes titles ground truth for ordering; a missing prefix silently breaks `work-epic`.
 - **Spec back-link is required.** If any task file lacks a spec back-link, refuse to capture and tell `plan-capture` which task is broken. The breakdown didn't slice cleanly.
 - **Roadmap back-link is required when a roadmap exists.** Same shape: refuse if missing.
-- **No status transitions.** Backends don't move work items through workflow states. That's `/work-issue`-time or manual.
+- **No status transitions, no closing.** Capture never runs `transition` or `close`, and never applies or removes the `ready` label (integration surface §3). Only the work skills move items, and only per config.
 - **No auto-assign.** Users assign at `/work-issue` time.
 - **Partial failure leaves recoverable state.** If 2 of 5 task creations failed, `captured.json` reflects the 3 that succeeded; resume picks up from there.
 
 Each cartridge describes only what's specific to its target: the API calls, the customfield handling, the label convention. The structural protocol is here.
+
+## Tracker protocol (verbs)
+
+Every skill that touches the tracker does it through eight verbs. Each cartridge defines all eight; callers say "run the cartridge's `view` verb" and never call a backend directly. `gh pr` is not a tracker call: it belongs to the code host (`code_host: github`, the default and only one shipped).
+
+| Verb | Input | Does | Returns |
+|---|---|---|---|
+| `create-epic` | title, body; existing ref on re-capture | Creates the epic-equivalent, or updates it | epic ref |
+| `create-task` | epic ref, title, body; existing ref on re-capture | Creates a task under the epic with the backend's task markers, or updates it | task ref |
+| `link` | dependent ref, prerequisite ref | Records that the dependent depends on the prerequisite | — |
+| `view` | ref | Reads one item | title, body, state (open or done), url |
+| `list-children` | epic ref, `open` or `all` | Lists the epic's tasks | ref, title, state per task |
+| `comment` | ref, text | Adds a comment | — |
+| `transition` | ref, status key: `in_progress`, `in_review` or `done` | Moves the item to `tracker.status_map.<key>` | — |
+| `close` | ref, comment | Comments, then moves the item to its terminal done state (`tracker.status_map.done` when set). No-op if already done | — |
+
+### Cartridge shape
+
+- **`## Verbs`**, with one `### <verb>` heading per verb, in the order above. Under each, the command or call for every transport the cartridge supports.
+- **`Unsupported:`** A verb the backend can't do still gets its heading, and the first line under it is `Unsupported: <reason>`. Callers skip it with a one-line notice. No verb is left silent.
+- **`## Capabilities`**, with five keys:
+  - `sub_issues` — native parent/child links beyond the cartridge's own markers: `yes`, `no`, or `optional` (off unless configured).
+  - `project_fields` — whether `transition` has a status field to set: `yes`, `no`, or `optional`.
+  - `closes_keyword` — whether a closing keyword in a PR closes the item, and when.
+  - `issue_ref` — the regex for refs this cartridge owns. `work-issue` matches its argument against it.
+  - `transports` — the values `tracker.transport` may take for this cartridge, preferred first.
+
+`plugin/tests/test_tracker_conformance.py` enforces the headings and keys.
+
+### Config
+
+```yaml
+tracker:                   # optional; settings for the active capture cartridge
+  transport: cli           # cli | rest | mcp; one the cartridge lists. Absent → its first
+  status_map:              # opt-in. Absent → work skills never call transition
+    in_progress: "In Progress"
+    in_review: "In Review"
+    done: "Done"
+```
+
+Values are status names in the backend's own vocabulary. Any key may be omitted; a missing key means that transition doesn't happen. Cartridge-specific settings (Jira's project and custom fields, GitHub's sub-issue and project-board opt-ins) are documented in the cartridge.
+
+A skill using a non-default `tracker` value prints one line saying so, e.g. `tracker: jira via mcp, status_map set (from .ffflow/config.yaml)`.
+
+### Who calls which verbs
+
+- **Capture:** `create-epic`, `create-task`, `link`, `view`, `list-children`. Never `transition` or `close`.
+- **Work skills:** `view` and `list-children` to load work; `comment`; `transition` only for keys present in `tracker.status_map`; `close` only after a human confirms the merge.
 
 ## Friction addressed
 
@@ -239,6 +291,7 @@ Each cartridge describes only what's specific to its target: the API calls, the 
 
 - Don't auto-commit. Stage; let the user commit.
 - Don't compose issue bodies in this skill. Cartridges own the wire format.
+- Don't call a tracker outside a cartridge verb.
 - Don't auto-delete plan dirs on first run.
 - Don't fall back silently to a different backend.
 - Don't claim partial success on errors — if some issues failed, report which and leave the plan in capturable state for resume.

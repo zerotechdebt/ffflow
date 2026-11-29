@@ -48,6 +48,8 @@ Three artifacts. Three roles. Three locations.
 /fff:work-fanout      Or run several in parallel across worktrees (one PR per issue).
 /fff:work-epic        Or run an epic's issues sequentially into one PR.
 /fff:audit            Periodically: check that specs, CLAUDE.md, tests still match reality.
+/fff:pipeline-status  Every roadmap at once: done, in flight, next. --format text, or JSON to visualize.
+/fff:pipeline-next    What to do next, per roadmap: build and plan lanes, each with its FFFlow command.
 ```
 
 **Maintenance loop:**
@@ -55,6 +57,7 @@ Three artifacts. Three roles. Three locations.
 /fff:audit            Find drift. Find gaps.
 /fff:audit --plan     Convert findings into a plan. Then breakdown → capture → work.
 /fff:upgrade-ffflow   After updating the plugin: catch this repo up to the new version.
+/fff:cartridges      List each port's cartridges; your own in .ffflow/cartridges/ override shipped ones.
 ```
 
 Updating the plugin changes what FFFlow *believes*; it doesn't change what your repo *contains*. `/fff:upgrade-ffflow` closes that gap — it reads the `ffflow_version` stamped in `.ffflow/config.yaml`, walks the migration ledger, and applies whatever your project is missing. Projects adopted before 0.4.0 have no stamp; the skill infers their effective version from what's actually in the tree, then stamps it so it never has to guess again.

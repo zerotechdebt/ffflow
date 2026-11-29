@@ -1,3 +1,8 @@
+---
+name: refactor
+port: audit
+ffflow: ">=0.5.0"
+---
 # Audit cartridge: code-health (refactor signals)
 
 ## Purpose

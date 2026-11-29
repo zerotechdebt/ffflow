@@ -109,6 +109,12 @@ Rules:
    is never reused. Each fact lives once: an answered question's Resolution only points to where
    the answer lives (`→ R-15`, `→ §6 Turnaround`), in at most 15 words. Deferred: an owner role and
    a trigger, never a date. Dropped: the reason.
+10. **Increments carry IDs.** Each increment is one bullet starting with its ID:
+   `- **I-2 Status page (L):** clients see status; unlocks fewer chase emails.` A new increment
+   takes the next free `I-n`; reordering moves the bullet, never the ID. A removed increment's ID is
+   retired and never reused, so a roadmap that says it delivers `I-2` always means the same thing.
+   A PRD written before IDs passes with a note; to adopt them, a seat numbers the increments
+   `I-1, I-2, …` in their current order in one turn, so references made by position stay right.
 
 ## The parking lot
 
@@ -224,4 +230,5 @@ provisional values; it cannot be ratified with them.
 
 A converged PRD, zero `?`, is ready for planning; parked `planning` items travel with it. PPP stops
 there: any planning process can take it (for example, the `fff` plugin's `/fff:plan-roadmap` or
-`/fff:plan-chat`).
+`/fff:plan-chat`). Planning refers to increments by ID; which plan delivers which increment is
+recorded by the planning process, never in the PRD.

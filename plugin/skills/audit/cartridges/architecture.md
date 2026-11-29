@@ -1,3 +1,9 @@
+---
+name: architecture
+port: audit
+ffflow: ">=0.5.0"
+provides: [check-architecture]
+---
 # Audit cartridge: architecture conformance
 
 ## Purpose
@@ -38,6 +44,75 @@ For non-hex projects, the user declares rules explicitly. No defaults are impose
 
 No `architecture:` block: look for layering rules in the root CLAUDE.md, the specs and the lint config. Audit against what you find and name the source in the report. Nothing found: one low finding, "no declared architecture".
 
+## Mechanical check
+
+- **Recipe:** `check-architecture`.
+- **Checks:** forbidden imports between layers, with a standard tool reading a config file in the repo. That config encodes the same rules as `architecture.rules` / `rules_from` above, mapped onto the project's own layer folders. Keep them in step; a rule in one and not the other is a judgement finding.
+- **Exit codes:** the tool's. Non-zero blocks. Nothing configured: prints `check-architecture: no layer rules configured`, exits `0`.
+- **Enabled when:** the recipe exists and its tool config exists. Blocks at every level from then on.
+
+**Python — import-linter** (dev dependency `import-linter`). Contracts live in `.importlinter` or `[tool.importlinter]` in `pyproject.toml`. A `layers` contract lists layers top to bottom; a lower layer may not import a higher one.
+
+```toml
+# pyproject.toml
+[tool.importlinter]
+root_package = "myapp"
+
+[[tool.importlinter.contracts]]
+name = "Hexagonal layers"
+type = "layers"
+layers = [
+    "myapp.infrastructure",
+    "myapp.application",
+    "myapp.domain",
+]
+```
+
+```just
+# Check layer rules with import-linter; no-op when no contracts are configured
+check-architecture:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ -f .importlinter ] || grep -qs '^\[tool\.importlinter\]' pyproject.toml; then
+        uv run lint-imports
+    else
+        echo "check-architecture: no layer rules configured"
+    fi
+```
+
+**TypeScript — dependency-cruiser** (dev dependency `dependency-cruiser`). Rules live in `.dependency-cruiser.cjs` as `forbidden` entries. `depcruise` exits non-zero when an `error`-severity rule is broken.
+
+```js
+// .dependency-cruiser.cjs
+module.exports = {
+  forbidden: [
+    { name: "domain-not-to-infrastructure", severity: "error",
+      from: { path: "^src/domain" }, to: { path: "^src/infrastructure" } },
+    { name: "domain-not-to-application", severity: "error",
+      from: { path: "^src/domain" }, to: { path: "^src/application" } },
+    { name: "application-not-to-infrastructure", severity: "error",
+      from: { path: "^src/application" }, to: { path: "^src/infrastructure" } },
+  ],
+  options: { doNotFollow: { path: "node_modules" }, tsConfig: { fileName: "tsconfig.json" } },
+};
+```
+
+```just
+# Check layer rules with dependency-cruiser; no-op when no rules file exists
+check-architecture:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ -f .dependency-cruiser.cjs ]; then
+        pnpm exec depcruise src --config .dependency-cruiser.cjs
+    else
+        echo "check-architecture: no layer rules configured"
+    fi
+```
+
+**Java, Rust — pointers only.** Java: ArchUnit expresses layer rules as tests (its layered-architecture API); the recipe runs those tests alone. Rust: when layers are separate workspace crates, a dependency-ban tool such as cargo-deny can forbid one crate depending on another. Check each tool's docs for configuration; until one is set up, ship the no-op recipe.
+
+The judgement audit below still runs. It covers what the tool config doesn't: rules only stated in prose (`rules_from`), third-party imports in the domain, a new layer folder the config doesn't name yet, and whether the config matches the declared architecture. Don't re-report violations the recipe already found.
+
 ## Inputs
 
 - `.ffflow/config.yaml`.
@@ -49,6 +124,10 @@ No `architecture:` block: look for layering rules in the root CLAUDE.md, the spe
 - Findings per the `audit` contract.
 
 ## Flow
+
+### 0. Run the mechanical check
+
+If the project has a `check-architecture` recipe, run it. Each reported violation is a finding (`"source": "mechanical"`, severity per the ladder below). Steps 1–2 then cover only the rules the tool config doesn't encode.
 
 ### 1. Build dependency graph
 

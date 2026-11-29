@@ -157,7 +157,7 @@ So `init-ffflow` stamps a **managed beliefs block** into the project's root CLAU
 Three properties make this work:
 
 - **Machine-owned, idempotent region.** `upgrade-ffflow` rewrites what is between the markers and never touches a byte outside them. The rest of the root CLAUDE.md belongs entirely to the humans and to `/audit --type claude-md`.
-- **Versioned.** The marker carries the FFFlow version that wrote it, so drift between a repo's stated beliefs and the current methodology is detectable by string comparison, not inference.
+- **Versioned.** The marker carries the FFFlow version whose canonical text it holds (the release that last changed the block, not every release), so drift between a repo's stated beliefs and the current methodology is detectable by string comparison, not inference.
 - **Named enforcement.** Every belief names the skill that enforces it. A belief with no enforcer is a slogan; a belief with an enforcer is a contract the session can act on.
 
 The block states the non-negotiables only — the rules a session must not have to discover. It is deliberately short. A beliefs block that grows into a second architecture document defeats its own purpose, because it stops being read.
@@ -180,6 +180,8 @@ ffflow/                                # repo root (also the marketplace)
     │   ├── levels.md                  # The L0–L3 dial explained
     │   ├── workflows.md               # Lifecycle flows
     │   ├── audit.md                   # Audit subsystem
+    │   ├── cartridges.md              # Ports, cartridge lookup, manifest, contracts (project-facing interface)
+    │   ├── integration-surface.md     # What external tools may rely on
     │   └── migrations.md              # Migration ledger read by upgrade-ffflow
     └── skills/
         ├── init-ffflow/               # Setup
@@ -189,6 +191,8 @@ ffflow/                                # repo root (also the marketplace)
         ├── plan-breakdown/            # Cut plans into chess moves
         ├── plan-capture/              # Write issues to tracker (cartridges: github-issues, linear, jira, markdown)
         ├── plan-status/               # Show in-flight plans
+        ├── pipeline-status/           # Roll every roadmap and its epics up into one view (text or JSON)
+        ├── pipeline-next/             # What to do next per roadmap, from pipeline-status's data
         ├── characterize/              # Planning entry: brownfield bootstrap
         ├── work-issue/                # Execute one issue → one PR
         ├── work-epic/                 # Execute an epic's issues → one PR per epic (sequential, squashed per task)
@@ -219,10 +223,11 @@ ffflow/                                # repo root (also the marketplace)
         ├── hemingway/                 # Concision discipline for prompts
         ├── zero-tech-debt/            # Review-time: fix nits in-flight
         ├── yagni/                     # Tension partner: TODO-with-trigger for legit deferrals
+        ├── cartridges/                # List each port's shipped and project-local cartridges; check local ones
         └── adopt-ffflow/              # Greenfield/brownfield onboarding
 ```
 
-37 skills total (cartridges fold variants like capture backends, stack languages, and audit types into one entry per family). Built in phases (see §10). `component-driven-ui` is the view-layer sibling of `hexagonal-architecture`; its toolchain lives in the `typescript-ui` stack cartridge and its keep-honest gate in the `ui` audit cartridge.
+41 skills total (cartridges fold variants like capture backends, stack languages, and audit types into one entry per family). Built in phases (see §10). `component-driven-ui` is the view-layer sibling of `hexagonal-architecture`; its toolchain lives in the `typescript-ui` stack cartridge and its keep-honest gate in the `ui` audit cartridge.
 
 ---
 
@@ -251,7 +256,53 @@ features:
   mutation_testing: false              # L3
   rid_traceability: false              # L3
   four_quality_gates: false            # L3
+
+# Optional ports (0.5.0). Every key is optional; absent → 0.4.4 behavior.
+branches:                              # branch model; read by work-*, justfile, ci-gates
+  trunk: main                          # epic and issue branches start here
+  pr_base: main                        # default PR target; defaults to trunk
+  promotion:                           # how trunk reaches production; absent → kind: none
+    kind: none                         # none | merge | tag
+    to: main                           # kind: merge → the release branch trunk merges into
+    tag_pattern: "v*"                  # kind: tag → tags that mark a release
+    requires: [full-suite]             # gates that must be green on the promoted commit
+    approval: required                 # required | none
+code_host: github                      # where PRs live; only github ships. Separate from capture:
+tracker:                               # settings for the active capture cartridge
+  transport: cli                       # cli | rest | mcp, as the cartridge supports
+  status_map:                          # opt-in; absent → work skills never transition
+    in_progress: "In Progress"
+    in_review: "In Review"
+    done: "Done"
+  sub_issues: false                    # github-issues: also attach tasks as native sub-issues
+  project:                             # github-issues: also add epic and tasks to a Projects board
+    owner: <org-or-user>
+    number: <project-number>
+    status_field: Status               # single-select field `transition` sets
+affected:                              # affected-graph port; read by `just affected`, test-smart
+  adapter: git-diff                    # git-diff | turborepo | nx
+test_tiers:                            # test-tier port; absent → `test` everywhere, full suite in CI
+  tiers:                               # tier name → the recipe that runs it
+    unit: test
+    integration: integration-test
+    e2e: e2e-test
+  run:                                 # where each tier runs: a list, or `all`
+    local: [unit]                      # the local gate (tdd-loop, work-issue)
+    pr: [unit, integration]
+    merge: [unit, integration, e2e]
+    nightly: all
+review:                                # reviewer port (self-review); absent → self only
+  reviewers: [self, blind]             # self | blind | adversarial | refuter
+  required: [blind]                    # must pass before the PR opens; default: every reviewer
+  adversarial:
+    count: 2                           # how many adversarial subagents run
+  followup:
+    resolve_threads: false             # --followup resolves the threads it fixed
+fanout:
+  same_file: serialize                 # serialize | warn | off; absent → flag overlaps and offer to serialize (work-fanout)
 ```
+
+Skills using a non-default port value print one line saying so (`branch model: trunk=integ, pr_base=integ (from .ffflow/config.yaml)`).
 
 **Two version fields, deliberately distinct.** `version` is the schema version of this file — bump it only when the config's *shape* changes in a way that needs migration logic. `ffflow_version` is the **plugin version the repo was last reconciled against**, written by `init-ffflow` on bootstrap and re-written by `upgrade-ffflow` after a successful upgrade run. They move independently: most plugin releases change methodology without changing the config shape.
 
@@ -297,6 +348,17 @@ auditors:
 extends: typescript-stack
 justfile_maturity: 2            # justfile tier 0–4; absent means 0
 vulns_threshold: high           # Tier 2 `vulns` severity floor: low | moderate | high | critical; absent means critical
+compliance:                     # 0.5.0, Tier 2; all optional
+  vulns_threshold: high         # preferred over the top-level key when both are set
+  licenses:
+    deny: [GPL-3.0, AGPL-3.0]   # mappings in block style; `_yaml` refuses flow maps
+  suppressions: .ffflow/suppressions.yaml   # id, reason, expires; an expired entry fails
+  evidence_dir: compliance/evidence         # one subfolder per release or commit
+deploy:                         # 0.5.0, Tier 3 deploy-target port
+  target: none                  # none | k8s-gcp | ecs-aws | vercel
+  environments: [staging, prod]
+runtime:                        # 0.5.0, Tier 3 local-runtime port
+  kind: none                    # none | compose
 dimensions:
   test_runner: { tool: jest }
   coverage_threshold_line: 90
@@ -458,6 +520,27 @@ For each skill: purpose, inputs, outputs, dependencies (other skills it loads), 
 - Reads `metadata.json` from each.
 - Reports phase (chat-incomplete, chat-complete, breakdown-complete, captured) and next command.
 
+#### `pipeline-status`
+**Purpose:** Show delivery across every roadmap after capture: what's done, in flight, next, and unattached.
+**Inputs:** Current working directory; `.ffflow/config.yaml` for the capture backend.
+**Outputs:** Text view, JSON (`schema_version: 1`) for visualization tools, or HTML: `viewer.html`, a self-contained template that renders the JSON.
+**Dependencies:** `git`; `gh` for the `github-issues` backend (the only one supported so far).
+**Implementation notes:**
+- `pipeline.py` (stdlib Python) collects plan roots from the working tree, the default ref and remote branches, plus tracker issues and open PRs, into a raw snapshot; a pure build step turns it into the model.
+- Joins epics to roots and phases from both sides: the `docs/roadmap/<slug>/…` link in the epic body and `Epic: #N` under a plan file's `## Captured tasks`.
+- Progress is task issue state, not checklist ticks. Data gaps (unlinked epics, missing roots, stale numbering) are findings, never silently fixed.
+- PRDs: ppp bundles (a folder with `medium.md` and `state.json`), read directly — fff never calls ppp. A roadmap's `Source:` line links it to the bundle it was planned from, and each phase's `Delivers:` line names the PRD increments (`I-n`) it ships.
+- Read-only.
+
+#### `pipeline-next`
+**Purpose:** Say what to do next, per roadmap or project-wide, with the FFFlow command for each action.
+**Inputs:** Optional roadmap slug.
+**Outputs:** Recommendations; runs a command only on confirmation.
+**Dependencies:** `pipeline-status` (its `pipeline.py` computes `next_actions`).
+**Implementation notes:**
+- Two lanes side by side: build (review an open PR, finish an epic in progress, start an unblocked epic) and plan (the next phase without an epic, once its dependencies are planned; planning runs ahead of building). Plus data gaps, and what blocks a roadmap when neither lane has anything.
+- The rules live in `pipeline.py` so the viewer and this skill agree. Suggestions only: the executor decides what starts.
+
 ### 5.3 Brownfield Entry
 
 #### `characterize`
@@ -480,7 +563,7 @@ For each skill: purpose, inputs, outputs, dependencies (other skills it loads), 
 
 #### `work-issue`
 **Purpose:** Execute a single chess move (one captured issue) from cold-start to merged PR.
-**Inputs:** An issue ID (or path to a task file for markdown capture).
+**Inputs:** An issue ref matching the active cartridge's `issue_ref` (`#42`, `PROJ-123`, `ENG-7`, or a task-file path for markdown capture).
 **Outputs:** A PR; spec updates committed in the same PR; updated audit state if applicable.
 **Dependencies:** `tdd-loop`, `self-review`, level-appropriate stack and methodology skills.
 **Friction addressed:** Plan Mode misfires; PR-author archaeology after long autonomous runs; PRs shipped without local repro; specs falling behind code.
@@ -488,13 +571,14 @@ For each skill: purpose, inputs, outputs, dependencies (other skills it loads), 
 - **Hard rule:** never invokes Claude Code's Plan Mode.
 - **PR-checkpoint protocol:** When ≥ 2 PRs have been created in the current session, pause with a summary ("created #X, #Y, #Z — author: subagent; status: …") and explicit "continue?" gate.
 - **Local-validation gate:** Before pushing, must either run local repro/smoke or state in the PR body why local validation wasn't possible.
-- Phase 0: Load task. Idempotent — detects branch/PR state and resumes.
+- Phase 0: Load task (the cartridge's `view` verb). Idempotent — detects branch/PR state and resumes. Branches from `origin/<branches.trunk>`.
 - Phase 1: Read the chess move's spec (the issue body) and the current evergreen spec.
 - Phase 2: Run the `tdd-loop` — write tests, watch red, write code, watch green, refactor.
 - Phase 3: Update the evergreen spec to reflect new behavior. Same PR.
 - Phase 4: Run level-appropriate gates (lint/test at L0/L1; audit at L2+; full quality gates at L3).
 - Phase 5: `self-review` skill.
-- Phase 6: PR. Body cites the issue, the spec changes, and the test summary.
+- Phase 6: PR into `branches.pr_base`. Body cites the issue, the spec changes, and the test summary.
+- Tracker: transitions to `in_progress` / `in_review` only per `tracker.status_map`; `close` after a human confirms the merge.
 
 #### `work-fanout`
 **Purpose:** Parallel execution of multiple chess moves across worktrees. **One PR per issue.**
@@ -512,14 +596,15 @@ For each skill: purpose, inputs, outputs, dependencies (other skills it loads), 
 #### `work-epic`
 **Purpose:** Sequential execution of every open issue under an epic onto **one feature branch** — one squashed commit per task, **one PR per epic**.
 **Inputs:** An epic identifier (e.g., `E0.1` or a GitHub umbrella issue number).
-**Outputs:** One branch `epic/<id>`, one PR off main, per-task and umbrella issues closed after merge.
+**Outputs:** One branch `epic/<id>`, one PR into `branches.pr_base` (or `--base <branch>` for a stacked epic), per-task and umbrella issues closed after merge.
 **Dependencies:** `work-issue` discipline inside implement subagents; `self-review` discipline inside review subagents.
 **Friction addressed:** Hand-typed "have an agent team work on these N under epic X, sequentially, one squashed commit each" prompts.
 **Implementation notes:**
 - Sorts tasks by title `T<N>` (not issue number — parallel agents create issues out of order).
 - Per task: implement subagent → review subagent → squash to one commit. Implementer and reviewer are never the same agent.
 - Step 5 runs a holistic epic-level review subagent after the per-task pass.
-- Never merges. User approves the merge; cleanup (close child + umbrella issues) runs after merge is confirmed.
+- Never merges. User approves the merge; cleanup (close child + umbrella issues, via the cartridge's `close` verb) runs after merge is confirmed.
+- Stacked epics (`--base`): once the base merges, bring the branch onto the new base (rebase if unpushed, merge if pushed, never force-push), retarget, rerun gates.
 
 #### `autopilot`
 **Purpose:** Meta-skill that wraps any interactive skill for unattended execution. Reads project context to stand in for the user on routine decisions.
@@ -639,14 +724,18 @@ Folded into `plan-capture` as cartridges. The skill is one entry; the backend ca
 
 The capture *protocol* (idempotency check, epic creation, task creation, dependency linking, captured.json write, spec back-link requirement) lives in `plan-capture/SKILL.md` once. Cartridges only describe the API-specific differences.
 
+**The tracker port.** Each cartridge is also the tracker adapter for the work skills. `plan-capture/SKILL.md` defines eight verbs (`create-epic`, `create-task`, `link`, `view`, `list-children`, `comment`, `transition`, `close`); every cartridge defines each under `## Verbs`, marking any it can't do `Unsupported:`, and declares a `## Capabilities` block (`sub_issues`, `project_fields`, `closes_keyword`, `issue_ref`, `transports`). Work skills call verbs, never a tracker CLI; `gh pr` stays, as the code host's. Capture uses only the create/link/read verbs; `transition` and `close` belong to the work skills. `plugin/tests/test_tracker_conformance.py` checks every cartridge.
+
 ### 5.10 Build interface (justfile patterns)
 
 Folded into one `justfile` skill with tier cartridges. Folds aug-just in as FFFlow's build-interface convention.
 
 - `justfile/SKILL.md` — Baseline interface (test, lint, format, check-all, etc.) + the 5-tier maturity model.
 - `cartridges/tier-1-quality.md` — test-watch, integration-test, complexity, loc, duplicates, slowtests.
-- `cartridges/tier-2-security.md` — vulns (check-only, `vulns_threshold`), vulns-fix, lic, sbom, doctor.
-- `cartridges/tier-3-advanced.md` — deploy, migrate, logs, status.
+- `cartridges/tier-2-security.md` — vulns (check-only, `compliance.vulns_threshold`), vulns-fix, licenses (alias `lic`), sbom, secrets, doctor. All check-only; `.ffflow/suppressions.yaml` entries carry a reason and expiry; reports land in `compliance.evidence_dir`.
+- `cartridges/tier-3-advanced.md` — deploy, promote (per `branches.promotion`), test-smart, migrate, logs, status. Deploy targets in `tier-3-advanced/targets/` (`k8s-gcp`, `ecs-aws`, `vercel`); the per-worktree local runtime in `tier-3-advanced/runtime/compose.md` (dev-up, dev-down, dev-env, seed).
+- `cartridges/affected.md` (+ `affected/{git-diff,turborepo,nx}.md`) — the `affected` recipe: changed paths or packages relative to `branches.pr_base`.
+- `cartridges/test-tiers.md` — `test-tier TIER`, run per `test_tiers`; with none set it runs `test`.
 - `cartridges/tier-4-polyglot.md` — multi-language recipe extensions (the structural shape lives in `stack/cartridges/polyglot.md`).
 
 **Concept/language split.** Each tier file describes the language-agnostic concept (recipe list, rules, anti-patterns) and indexes per-stack recipe bodies under a sibling folder of the same stem — e.g. `cartridges/tier-1-quality/{python,typescript,java,rust}.md`. Adding a language is one new file per tier it touches; the concept file never grows. This keeps the cartridge set O(concepts), not O(concepts × languages), and matches the one-file-per-language axis already used in `stack/cartridges/`. Tier 4 has no per-language bodies (it delegates structure to the polyglot stack cartridge), so it has no folder.
@@ -665,6 +754,7 @@ Folded into one `justfile` skill with tier cartridges. Folds aug-just in as FFFl
 - `hemingway` — Concision discipline for prompt content; used in skill authoring.
 - `zero-tech-debt` — Review-time discipline: fix nits in-flight if <15 min and uncontroversial. Loaded by `self-review` and `work-issue` Phase 5.
 - `yagni` — Tension partner with `zero-tech-debt`. Provides the TODO-with-trigger format for legitimate deferrals. Vague triggers forbidden.
+- `cartridges` — `list` prints each port's shipped and project-local cartridges and marks overrides; `check` runs the contract checks on `.ffflow/cartridges/`. Both call `skills/cartridges/contracts.py`.
 
 ### 5.12 Onboarding
 
@@ -772,6 +862,10 @@ Long-running skills (`characterize`, `work-fanout`) persist state to disk betwee
 ### 7.8 Memorable typeahead names
 
 Reference §2.7. When in doubt, lead with the distinctive word.
+
+### 7.9 Cartridges are ports' adapters
+
+Whatever varies between projects (tracker, stack, audit type, justfile tier, affected graph, deploy target, local runtime) is a port, and each cartridge is one adapter for it. Every shipped cartridge carries a manifest (`name`, `port`, `ffflow`, optional `provides`). A project can override or add cartridges in `.ffflow/cartridges/<port>/<name>.md`; every skill that loads a cartridge states the same lookup rule. Interface and contracts: [`cartridges.md`](cartridges.md). Checker: `plugin/skills/cartridges/contracts.py`; tests: `plugin/tests/test_cartridge_contracts.py`.
 
 ---
 
