@@ -15,13 +15,13 @@ Take one captured issue (or task file) from cold-start to a PR. The spec change 
 
 ## Inputs
 
-- An issue ID (`/work 42`) or path to a task file (markdown backend).
-- `.ffflow/config.yaml` — read for level, stack, capture backend.
+- An issue ref in the active tracker's form: `42` or `#42` (GitHub), `PROJ-123` (Jira), `ENG-7` (Linear), or a task-file path (markdown).
+- `.ffflow/config.yaml` — read for level, stack, capture backend, and the optional `branches:`, `tracker:` and `code_host:` blocks.
 
 ## Outputs
 
 - A branch named per the task's `Branch:` field (typically `task/<plan-slug>/task-N-<short-title>`).
-- A PR (draft or ready, depending on local-validation results).
+- A PR into `<pr_base>` (draft or ready, depending on local-validation results).
 - Spec updates committed in the same PR.
 - Module CLAUDE.md created or updated in the same PR when the change adds or reshapes a module.
 - **Not** `.ffflow/audit.yaml` — this skill never writes it, even when it touches an audited file. Stamping is `/fff:audit`'s job; an editor stamping its own commit is self-certification, which is the exact failure the stamp exists to rule out. Editing an audited file legitimately makes it stale — that's for the next `/fff:audit` to discover, not to be pre-empted here.
@@ -31,6 +31,7 @@ Take one captured issue (or task file) from cold-start to a PR. The spec change 
 - `tdd-loop` — the red/green/refactor discipline.
 - `self-review` — pre-PR checklist.
 - Level-appropriate stack and methodology skills.
+- The active capture cartridge (`${CLAUDE_PLUGIN_ROOT}/skills/plan-capture/cartridges/<capture>.md`) — every tracker operation is one of its verbs.
 
 ## Cross-cutting invariants
 
@@ -63,20 +64,45 @@ Before pushing a PR that contains anything other than spec-only changes:
 
 A non-spec-only PR with neither is a protocol violation.
 
+### Branch model and tracker
+
+Resolve once, at the start. Every branch, base and tracker call below comes from here; `work-epic` and `work-fanout` use the same rules.
+
+| Name | From | Default |
+|---|---|---|
+| `<trunk>` | `branches.trunk` | `main` |
+| `<pr_base>` | `branches.pr_base` | `<trunk>` |
+| cartridge | `capture:` | `github-issues` |
+| `<transport>` | `tracker.transport` | the cartridge's first listed transport |
+| status map | `tracker.status_map` | none: no transitions |
+| code host | `code_host` | `github`, the only one shipped; any other value → stop and say so |
+
+Print one line for each non-default value before doing anything else, for example:
+
+```
+branch model: trunk=integ, pr_base=integ (from .ffflow/config.yaml)
+tracker: jira via mcp, status_map set (from .ffflow/config.yaml)
+```
+
+Follow the config over any prose default here.
+
+- **Tracker calls are verbs.** Load the cartridge and run its verb (`view`, `list-children`, `comment`, `transition`, `close`) for `<transport>`. Never call a tracker any other way. `gh pr` commands belong to the code host and stay as written.
+- **Transitions are opt-in.** Run `transition <ref> <key>` only when `tracker.status_map` has `<key>`. No map → no transitions, silently.
+- **Promotion isn't this skill's job.** `branches.promotion` says how `<trunk>` reaches production. Work ends when the PR merges into `<pr_base>`.
+
 ## Flow
 
 ### Phase 0 — Load and detect state
 
-1. Read `.ffflow/config.yaml` for level/stack.
-2. Load the task:
-   - Issue ID → `gh issue view <id>` for body and metadata.
-   - Task file → read directly.
+1. Read `.ffflow/config.yaml` for level/stack, then resolve the branch model and tracker (above).
+2. Load the task. Match the argument against the cartridge's `issue_ref` regex. No match → stop: name the configured backend and the ref form it takes. Otherwise run the cartridge's `view` verb for body and metadata.
 3. Detect resume state by branch + PR:
    - **Branch exists, PR merged** → run Phase 7 if the issue is still open, then exit.
    - **Branch exists, PR open** → resume at Phase 5.
    - **Branch exists, no PR** → resume from where commits left off.
-   - **No branch** → create from main: `git checkout -b <branch>`.
+   - **No branch** → create from the trunk: `git fetch origin <trunk> && git checkout -b <branch> origin/<trunk>`. No `origin/<trunk>` → stop and ask; the repo probably needs `branches.trunk`.
 4. Verify dependencies are complete (closed PRs / merged branches). If a dep is open, ask the user how to proceed.
+5. If `tracker.status_map.in_progress` is set, run `transition <ref> in_progress`.
 
 ### Phase 1 — Read the spec
 
@@ -143,20 +169,23 @@ Honor the local-validation gate (above). Then:
 
 ```bash
 gh pr create \
+  --base <pr_base> \
   --title "<short title>" \
   --body "<body>"
 ```
 
-PR body shape. Before writing it, compare the PR's base to the repo default branch (`gh repo view --json defaultBranchRef -q .defaultBranchRef.name`). GitHub honors `Closes #<issue-id>` only on PRs into the default branch. If the base differs, replace the `Closes` line with a note so reviewers know the issue closes by hand (Phase 7):
+PR body shape. The first line depends on the cartridge's `closes_keyword`:
+
+- **`github-issues`:** compare `<pr_base>` to the repo default branch (`gh repo view --json defaultBranchRef -q .defaultBranchRef.name`). GitHub honors `Closes #<issue-id>` only on PRs into the default branch, so use it only then. If the base differs, replace the `Closes` line with a note so reviewers know the issue closes by hand (Phase 7):
+  ```markdown
+  > Note: this PR targets `<pr_base>`, not the default branch (`<default>`). GitHub will not auto-close #<issue-id>; it is closed explicitly after merge.
+  ```
+- **Any other backend:** `Issue: <ref>` (with its url, if it has one). Phase 7 closes it.
+
+The rest of the body is the same everywhere:
 
 ```markdown
-> Note: this PR targets `<base>`, not the default branch (`<default>`). GitHub will not auto-close #<issue-id>; it is closed explicitly after merge.
-```
-
-Otherwise:
-
-```markdown
-Closes #<issue-id>
+<first line per above, e.g. Closes #<issue-id>>
 
 ## Spec changes
 - <file>: <one-line description>
@@ -180,22 +209,17 @@ After creating the PR, **post a one-line summary in the session** per the PR-che
 created PR #<n> — task-<id>: <title> (draft=<bool>)
 ```
 
+Then, if `tracker.status_map.in_review` is set, run `transition <ref> in_review`.
+
 ### Phase 7 — Post-merge (after the human merges)
 
-Runs only once the user confirms the PR merged. Check whether GitHub closed the issue:
+Runs only once the user confirms the PR merged. Confirm the merge and its base, then check the issue with the cartridge's `view` verb:
 
 ```bash
 gh pr view <pr> --json baseRefName,state
-gh issue view <issue-id> --json state
 ```
 
-If the issue is still open (always the case when the base isn't the default branch), close it with a link to the PR:
-
-```bash
-gh issue close <issue-id> -c "Landed in PR #<pr> (merged into <base>)."
-```
-
-Markdown backend: set the task file's `**Status:**` to `done` instead.
+If the issue is still open (always the case on GitHub when the base isn't the default branch, and usually on other backends), run the cartridge's `close` verb with the comment `Landed in PR #<pr> (merged into <pr_base>).` `close` lands it in `tracker.status_map.done` when that's set; on the markdown backend it sets `**Status:** done`.
 
 ## Idempotency
 
@@ -234,3 +258,4 @@ Markdown backend: set the task file's `**Status:**` to `done` instead.
 - [ ] `self-review` clean.
 - [ ] PR body cites issue, spec changes, tests.
 - [ ] PR body says up front when the base isn't the default branch (no `Closes` auto-close).
+- [ ] Every tracker call went through a cartridge verb.

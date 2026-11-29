@@ -253,7 +253,22 @@ features:
   mutation_testing: false              # L3
   rid_traceability: false              # L3
   four_quality_gates: false            # L3
+
+# Optional ports (0.5.0). Absent → trunk main, no ticket transitions.
+branches:                              # branch model; read by work-*
+  trunk: main                          # epic and issue branches start here
+  pr_base: main                        # default PR target; defaults to trunk
+  promotion: { kind: none }            # none | merge | tag — how trunk reaches production
+code_host: github                      # where PRs live; only github ships
+tracker:                               # settings for the active capture cartridge
+  transport: cli                       # cli | rest | mcp, as the cartridge supports
+  status_map:                          # opt-in; absent → work skills never transition
+    in_progress: "In Progress"
+    in_review: "In Review"
+    done: "Done"
 ```
+
+Skills using a non-default port value print one line saying so (`branch model: trunk=integ, pr_base=integ (from .ffflow/config.yaml)`).
 
 **Two version fields, deliberately distinct.** `version` is the schema version of this file — bump it only when the config's *shape* changes in a way that needs migration logic. `ffflow_version` is the **plugin version the repo was last reconciled against**, written by `init-ffflow` on bootstrap and re-written by `upgrade-ffflow` after a successful upgrade run. They move independently: most plugin releases change methodology without changing the config shape.
 
@@ -503,7 +518,7 @@ For each skill: purpose, inputs, outputs, dependencies (other skills it loads), 
 
 #### `work-issue`
 **Purpose:** Execute a single chess move (one captured issue) from cold-start to merged PR.
-**Inputs:** An issue ID (or path to a task file for markdown capture).
+**Inputs:** An issue ref matching the active cartridge's `issue_ref` (`#42`, `PROJ-123`, `ENG-7`, or a task-file path for markdown capture).
 **Outputs:** A PR; spec updates committed in the same PR; updated audit state if applicable.
 **Dependencies:** `tdd-loop`, `self-review`, level-appropriate stack and methodology skills.
 **Friction addressed:** Plan Mode misfires; PR-author archaeology after long autonomous runs; PRs shipped without local repro; specs falling behind code.
@@ -511,13 +526,14 @@ For each skill: purpose, inputs, outputs, dependencies (other skills it loads), 
 - **Hard rule:** never invokes Claude Code's Plan Mode.
 - **PR-checkpoint protocol:** When ≥ 2 PRs have been created in the current session, pause with a summary ("created #X, #Y, #Z — author: subagent; status: …") and explicit "continue?" gate.
 - **Local-validation gate:** Before pushing, must either run local repro/smoke or state in the PR body why local validation wasn't possible.
-- Phase 0: Load task. Idempotent — detects branch/PR state and resumes.
+- Phase 0: Load task (the cartridge's `view` verb). Idempotent — detects branch/PR state and resumes. Branches from `origin/<branches.trunk>`.
 - Phase 1: Read the chess move's spec (the issue body) and the current evergreen spec.
 - Phase 2: Run the `tdd-loop` — write tests, watch red, write code, watch green, refactor.
 - Phase 3: Update the evergreen spec to reflect new behavior. Same PR.
 - Phase 4: Run level-appropriate gates (lint/test at L0/L1; audit at L2+; full quality gates at L3).
 - Phase 5: `self-review` skill.
-- Phase 6: PR. Body cites the issue, the spec changes, and the test summary.
+- Phase 6: PR into `branches.pr_base`. Body cites the issue, the spec changes, and the test summary.
+- Tracker: transitions to `in_progress` / `in_review` only per `tracker.status_map`; `close` after a human confirms the merge.
 
 #### `work-fanout`
 **Purpose:** Parallel execution of multiple chess moves across worktrees. **One PR per issue.**
@@ -535,14 +551,15 @@ For each skill: purpose, inputs, outputs, dependencies (other skills it loads), 
 #### `work-epic`
 **Purpose:** Sequential execution of every open issue under an epic onto **one feature branch** — one squashed commit per task, **one PR per epic**.
 **Inputs:** An epic identifier (e.g., `E0.1` or a GitHub umbrella issue number).
-**Outputs:** One branch `epic/<id>`, one PR off main, per-task and umbrella issues closed after merge.
+**Outputs:** One branch `epic/<id>`, one PR into `branches.pr_base` (or `--base <branch>` for a stacked epic), per-task and umbrella issues closed after merge.
 **Dependencies:** `work-issue` discipline inside implement subagents; `self-review` discipline inside review subagents.
 **Friction addressed:** Hand-typed "have an agent team work on these N under epic X, sequentially, one squashed commit each" prompts.
 **Implementation notes:**
 - Sorts tasks by title `T<N>` (not issue number — parallel agents create issues out of order).
 - Per task: implement subagent → review subagent → squash to one commit. Implementer and reviewer are never the same agent.
 - Step 5 runs a holistic epic-level review subagent after the per-task pass.
-- Never merges. User approves the merge; cleanup (close child + umbrella issues) runs after merge is confirmed.
+- Never merges. User approves the merge; cleanup (close child + umbrella issues, via the cartridge's `close` verb) runs after merge is confirmed.
+- Stacked epics (`--base`): once the base merges, bring the branch onto the new base (rebase if unpushed, merge if pushed, never force-push), retarget, rerun gates.
 
 #### `autopilot`
 **Purpose:** Meta-skill that wraps any interactive skill for unattended execution. Reads project context to stand in for the user on routine decisions.
@@ -661,6 +678,8 @@ Folded into `plan-capture` as cartridges. The skill is one entry; the backend ca
 - `cartridges/markdown.md` — No external tracker; writes `tasks/EPIC-<slug>.md` + `tasks/task-N.md` + `TASKS.md` index in the repo.
 
 The capture *protocol* (idempotency check, epic creation, task creation, dependency linking, captured.json write, spec back-link requirement) lives in `plan-capture/SKILL.md` once. Cartridges only describe the API-specific differences.
+
+**The tracker port.** Each cartridge is also the tracker adapter for the work skills. `plan-capture/SKILL.md` defines eight verbs (`create-epic`, `create-task`, `link`, `view`, `list-children`, `comment`, `transition`, `close`); every cartridge defines each under `## Verbs`, marking any it can't do `Unsupported:`, and declares a `## Capabilities` block (`sub_issues`, `project_fields`, `closes_keyword`, `issue_ref`, `transports`). Work skills call verbs, never a tracker CLI; `gh pr` stays, as the code host's. Capture uses only the create/link/read verbs; `transition` and `close` belong to the work skills. `plugin/tests/test_tracker_conformance.py` checks every cartridge.
 
 ### 5.10 Build interface (justfile patterns)
 
