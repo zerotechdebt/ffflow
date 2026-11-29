@@ -1,3 +1,9 @@
+---
+name: ecs-aws
+port: deploy-target
+ffflow: ">=0.5.0"
+provides: [deploy]
+---
 # Deploy target — ECS on AWS (ECR + Fargate + RDS)
 
 Implements `deploy ENV` from the [Tier 3 concept](../../tier-3-advanced.md) for `deploy.target: ecs-aws`. The recipe ships one revision: image, task definition, migrations, service update.

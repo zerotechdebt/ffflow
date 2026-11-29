@@ -40,6 +40,8 @@ Absorbs the former `justfile-init` skill — justfile bootstrapping happens here
 - The `justfile` skill (baseline + a cartridge per tier up to `justfile_maturity` in `.ffflow/stack.yaml`).
 - `git-hooks` and `ci-gates` for hooks and CI workflow.
 
+**Cartridge lookup** (ports `stack`, `justfile`, `affected`, `deploy-target`, `runtime`; each name comes from its config value, per the doc's Ports table). Look for `.ffflow/cartridges/<port>/<name>.md` in the project first, then the shipped cartridge; if the project's copy is used, print `cartridge <port>/<name>: project-local (.ffflow/cartridges/…)`. If a project-local cartridge's `ffflow:` range excludes this plugin's version, warn and use it anyway. Ports and manifest: [`docs/cartridges.md`](../../docs/cartridges.md). For a tier, resolve the concept (`justfile/tier-2-security`) and the stack's part (`justfile/tier-2-security/<stack>`) separately: a project may override or add either.
+
 ## Idempotency
 
 Hard rule: re-running must be safe.
@@ -188,7 +190,7 @@ Keep an existing `check-docs` or `check-architecture` recipe as it is. Hooks and
 
 ### 4e. Port recipes
 
-Read the port keys and add the recipes each one needs, from the `justfile` skill's cartridges. Absent keys add nothing. When a recipe body comes from a non-default config value, say so in the plan: `affected: adapter=turborepo (from .ffflow/config.yaml)`.
+Read the port keys and add the recipes each one needs, from the `justfile` skill's cartridges (resolved by the cartridge lookup above). Absent keys add nothing. When a recipe body comes from a non-default config value, say so in the plan: `affected: adapter=turborepo (from .ffflow/config.yaml)`.
 
 | Config | Adds | From |
 |---|---|---|

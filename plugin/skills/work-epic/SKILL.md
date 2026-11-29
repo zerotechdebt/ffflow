@@ -46,6 +46,8 @@ For one PR per issue: `/work-issue`. For multiple parallel PRs: `/work-fanout`.
 - `self-review` discipline applies inside each review subagent, and its reviewer port (`review:`) decides which reviewers run in Step 3c.
 - The active capture cartridge (`${CLAUDE_PLUGIN_ROOT}/skills/plan-capture/cartridges/<capture>.md`). Every tracker operation is one of its verbs: `list-children`, `view`, `transition`, `close`.
 
+**Cartridge lookup** (port `tracker`, name = the `capture:` value). Look for `.ffflow/cartridges/<port>/<name>.md` in the project first, then the shipped cartridge; if the project's copy is used, print `cartridge <port>/<name>: project-local (.ffflow/cartridges/…)`. If a project-local cartridge's `ffflow:` range excludes this plugin's version, warn and use it anyway. Ports and manifest: [`docs/cartridges.md`](../../docs/cartridges.md).
+
 ## Cross-cutting invariants
 
 These are non-negotiable.

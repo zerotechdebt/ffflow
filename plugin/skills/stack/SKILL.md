@@ -24,6 +24,8 @@ This skill is the reference for that model. Other skills (`stack-init`, `stack-a
 
 Each cartridge declares its dimensions in a YAML block at the top, plus directory conventions, justfile recipe additions per level, and references to its config templates. Load the cartridge whose name matches `.ffflow/config.yaml stack:`.
 
+**Cartridge lookup** (port `stack`, named by `stack:`). Look for `.ffflow/cartridges/<port>/<name>.md` in the project first, then the shipped cartridge; if the project's copy is used, print `cartridge <port>/<name>: project-local (.ffflow/cartridges/…)`. If a project-local cartridge's `ffflow:` range excludes this plugin's version, warn and use it anyway. Ports and manifest: [`docs/cartridges.md`](../../docs/cartridges.md). A project-local stack keeps its templates beside it, in `.ffflow/cartridges/stack/<name>-templates/`, and says so in the cartridge. The `## Dimensions` block's `stack:`, `extends:` and `max_level:` are part of the port contract.
+
 ## The dimension model
 
 Every cartridge declares the same dimensions (with stack-specific values):

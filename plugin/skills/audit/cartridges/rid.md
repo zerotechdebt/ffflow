@@ -1,3 +1,9 @@
+---
+name: rid
+port: audit
+ffflow: ">=0.5.0"
+reads: [level, features.rid_traceability, features.mutation_testing]
+---
 # Audit cartridge: RID traceability (L3)
 
 ## Purpose

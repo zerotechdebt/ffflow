@@ -1,3 +1,9 @@
+---
+name: vercel
+port: deploy-target
+ffflow: ">=0.5.0"
+provides: [deploy, vercel-promote]
+---
 # Deploy target — Vercel
 
 Implements `deploy ENV` from the [Tier 3 concept](../../tier-3-advanced.md) for `deploy.target: vercel`. Builds locally (or in CI) with `vercel build`, uploads the output with `vercel deploy --prebuilt`.

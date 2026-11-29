@@ -1,3 +1,9 @@
+---
+name: compose
+port: runtime
+ffflow: ">=0.5.0"
+provides: [dev-env, dev-up, dev-down, seed]
+---
 # Local runtime — Docker Compose, one stack per worktree
 
 Implements the local-runtime port for `runtime.kind: compose` in `.ffflow/stack.yaml`. Each worktree (see the `worktrees` skill) gets its own compose project, host ports and database name, derived from its directory, so `work-fanout` can run several worktrees' services at once without collisions.

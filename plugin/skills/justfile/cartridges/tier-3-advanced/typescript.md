@@ -1,3 +1,9 @@
+---
+name: tier-3-advanced/typescript
+port: justfile
+ffflow: ">=0.5.0"
+provides: [test-smart, migrate]
+---
 # Tier 3 production — TypeScript hints
 
 Implements the [Tier 3 production](../tier-3-advanced.md) recipe contract for the TypeScript stack. These are starting hints — Tier 3 recipes are highly project-specific. See the concept file for rules, deploy targets, promotion and per-environment configuration.

@@ -1,3 +1,8 @@
+---
+name: char-tests
+port: audit
+ffflow: ">=0.5.0"
+---
 # Audit cartridge: characterization tests
 
 ## Purpose

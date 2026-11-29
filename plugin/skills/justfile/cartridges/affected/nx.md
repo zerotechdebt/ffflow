@@ -1,3 +1,9 @@
+---
+name: nx
+port: affected
+ffflow: ">=0.5.0"
+provides: [affected, test-smart]
+---
 # Affected adapter — Nx
 
 Implements the [affected](../affected.md) contract for an Nx workspace. Prints project names, not paths.

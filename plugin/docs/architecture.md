@@ -180,6 +180,8 @@ ffflow/                                # repo root (also the marketplace)
     │   ├── levels.md                  # The L0–L3 dial explained
     │   ├── workflows.md               # Lifecycle flows
     │   ├── audit.md                   # Audit subsystem
+    │   ├── cartridges.md              # Ports, cartridge lookup, manifest, contracts (project-facing interface)
+    │   ├── integration-surface.md     # What external tools may rely on
     │   └── migrations.md              # Migration ledger read by upgrade-ffflow
     └── skills/
         ├── init-ffflow/               # Setup
@@ -221,10 +223,11 @@ ffflow/                                # repo root (also the marketplace)
         ├── hemingway/                 # Concision discipline for prompts
         ├── zero-tech-debt/            # Review-time: fix nits in-flight
         ├── yagni/                     # Tension partner: TODO-with-trigger for legit deferrals
+        ├── cartridges/                # List each port's shipped and project-local cartridges; check local ones
         └── adopt-ffflow/              # Greenfield/brownfield onboarding
 ```
 
-37 skills total (cartridges fold variants like capture backends, stack languages, and audit types into one entry per family). Built in phases (see §10). `component-driven-ui` is the view-layer sibling of `hexagonal-architecture`; its toolchain lives in the `typescript-ui` stack cartridge and its keep-honest gate in the `ui` audit cartridge.
+41 skills total (cartridges fold variants like capture backends, stack languages, and audit types into one entry per family). Built in phases (see §10). `component-driven-ui` is the view-layer sibling of `hexagonal-architecture`; its toolchain lives in the `typescript-ui` stack cartridge and its keep-honest gate in the `ui` audit cartridge.
 
 ---
 
@@ -707,6 +710,7 @@ Folded into one `justfile` skill with tier cartridges. Folds aug-just in as FFFl
 - `hemingway` — Concision discipline for prompt content; used in skill authoring.
 - `zero-tech-debt` — Review-time discipline: fix nits in-flight if <15 min and uncontroversial. Loaded by `self-review` and `work-issue` Phase 5.
 - `yagni` — Tension partner with `zero-tech-debt`. Provides the TODO-with-trigger format for legitimate deferrals. Vague triggers forbidden.
+- `cartridges` — `list` prints each port's shipped and project-local cartridges and marks overrides; `check` runs the contract checks on `.ffflow/cartridges/`. Both call `tests/test_cartridge_contracts.py`.
 
 ### 5.12 Onboarding
 
@@ -814,6 +818,10 @@ Long-running skills (`characterize`, `work-fanout`) persist state to disk betwee
 ### 7.8 Memorable typeahead names
 
 Reference §2.7. When in doubt, lead with the distinctive word.
+
+### 7.9 Cartridges are ports' adapters
+
+Whatever varies between projects (tracker, stack, audit type, justfile tier, affected graph, deploy target, local runtime) is a port, and each cartridge is one adapter for it. Every shipped cartridge carries a manifest (`name`, `port`, `ffflow`, optional `reads` and `provides`). A project can override or add cartridges in `.ffflow/cartridges/<port>/<name>.md`; every skill that loads a cartridge states the same lookup rule. Interface and contracts: [`cartridges.md`](cartridges.md). Tests: `plugin/tests/test_cartridge_contracts.py`.
 
 ---
 

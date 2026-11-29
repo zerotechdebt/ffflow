@@ -60,6 +60,7 @@ ffflow/                                # repo root (also the marketplace)
     │   ├── levels.md                  # The L0–L3 dial explained
     │   ├── workflows.md               # Lifecycle flows
     │   ├── audit.md                   # Audit subsystem
+    │   ├── cartridges.md              # Ports, lookup rule, manifest: the project-facing cartridge interface
     │   └── integration-surface.md     # What external tools may rely on (semver-protected)
     └── skills/
         └── <skills>                   # See docs/architecture.md §5 for the full catalog
@@ -88,6 +89,7 @@ When authoring or editing skills, enforce these. Full text in `docs/architecture
 - **Idempotency.** Every state-writing skill detects existing state and updates rather than duplicating.
 - **Resume-ability.** Long-running skills persist state to disk between meaningful steps.
 - **Memorable typeahead names.** Distinctive word first.
+- **Cartridges carry a manifest and one lookup rule.** Every cartridge starts with `name`/`port`/`ffflow` frontmatter; every skill that loads one states the lookup rule verbatim (project `.ffflow/cartridges/<port>/<name>.md` first). A new cartridge-loading skill joins `LOADERS` in `tests/test_cartridge_contracts.py`. Full text in `docs/cartridges.md`.
 
 ## Tests
 

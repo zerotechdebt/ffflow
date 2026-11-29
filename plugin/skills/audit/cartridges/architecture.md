@@ -1,3 +1,10 @@
+---
+name: architecture
+port: audit
+ffflow: ">=0.5.0"
+reads: [architecture]
+provides: [check-architecture]
+---
 # Audit cartridge: architecture conformance
 
 ## Purpose

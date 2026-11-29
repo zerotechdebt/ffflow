@@ -1,3 +1,9 @@
+---
+name: tier-1-quality
+port: justfile
+ffflow: ">=0.5.0"
+provides: [test-watch, integration-test, complexity, loc, duplicates, slowtests]
+---
 # Justfile cartridge: Tier 1 — quality patterns
 
 ## Purpose

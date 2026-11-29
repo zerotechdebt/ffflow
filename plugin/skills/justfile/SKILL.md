@@ -180,6 +180,8 @@ Five tiers. Start at 0. Add tiers when needed. YAGNI applies at every step.
 
 Cartridges are markdown files under `cartridges/`. Load only the cartridge(s) for tiers you're activating.
 
+**Cartridge lookup** (port `justfile` for a tier's concept file and each `<tier>/<stack>` part; ports `affected`, `deploy-target`, `runtime` named by `affected.adapter`, `deploy.target`, `runtime.kind`). Look for `.ffflow/cartridges/<port>/<name>.md` in the project first, then the shipped cartridge; if the project's copy is used, print `cartridge <port>/<name>: project-local (.ffflow/cartridges/…)`. If a project-local cartridge's `ffflow:` range excludes this plugin's version, warn and use it anyway. Ports and manifest: [`docs/cartridges.md`](../../docs/cartridges.md). A project can add a stack fff doesn't ship by writing only the parts: `.ffflow/cartridges/justfile/tier-1-quality/go.md`.
+
 ## Progression
 
 **Typical paths:**

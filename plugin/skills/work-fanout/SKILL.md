@@ -32,6 +32,8 @@ Run several `work-issue` instances in parallel, one per issue, each in an isolat
 - `worktrees` — used to create the isolated copies.
 - The active capture cartridge (`${CLAUDE_PLUGIN_ROOT}/skills/plan-capture/cartridges/<capture>.md`) — `list-children` for `--epic`.
 
+**Cartridge lookup** (port `tracker`, name = the `capture:` value; print the notice once for the run). Look for `.ffflow/cartridges/<port>/<name>.md` in the project first, then the shipped cartridge; if the project's copy is used, print `cartridge <port>/<name>: project-local (.ffflow/cartridges/…)`. If a project-local cartridge's `ffflow:` range excludes this plugin's version, warn and use it anyway. Ports and manifest: [`docs/cartridges.md`](../../docs/cartridges.md).
+
 Resolve the branch model and tracker as `work-issue` does (its "Branch model and tracker" section), and print its one-line notices once for the whole run. Each subagent's `work-issue` applies the same config: branches from `origin/<trunk>`, PRs into `<pr_base>`, transitions only per `tracker.status_map`.
 
 ## Cross-cutting invariants

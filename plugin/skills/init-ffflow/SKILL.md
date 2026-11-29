@@ -39,6 +39,8 @@ Notably **not** outputs:
 ## Dependencies
 
 - The `stack` skill (consulted to propose stack defaults; cartridges for python, typescript, java, polyglot).
+
+**Cartridge lookup** (ports `stack`, named by `stack:`, and `tracker`, named by `capture:`). Look for `.ffflow/cartridges/<port>/<name>.md` in the project first, then the shipped cartridge; if the project's copy is used, print `cartridge <port>/<name>: project-local (.ffflow/cartridges/…)`. If a project-local cartridge's `ffflow:` range excludes this plugin's version, warn and use it anyway. Ports and manifest: [`docs/cartridges.md`](../../docs/cartridges.md). Offer project-local names alongside the shipped ones.
 - `stack-init` (optional follow-up if the user wants justfile/git-hooks/CI installed in the same session).
 
 ## Flow
@@ -148,7 +150,7 @@ When the user picks L2 or L3, flip the corresponding entries in `features:` auto
 
 ### 2a. Honor the cartridge's `max_level`
 
-Before writing the config, check the chosen stack cartridge for a `max_level:` declaration. All current cartridges — `typescript`, `typescript-ui`, `python`, `java`, `rust` — reach `max_level: L3` (`typescript-ui` inherits its base's). Every supported stack reaches every level.
+Before writing the config, check the chosen stack cartridge (shipped or project-local) for a `max_level:` declaration in its `## Dimensions` block. All current cartridges — `typescript`, `typescript-ui`, `python`, `java`, `rust` — reach `max_level: L3` (`typescript-ui` inherits its base's). Every supported stack reaches every level.
 
 specdrive (the L3 RID-traceability tool) is a **language-agnostic CLI**: it audits Gherkin `.feature` files and JUnit XML, not your source, and is distributed on npm. So L3 on a Python/Java/Rust project just needs Node/npm available to run `npx specdrive` — there is no PyPI / Maven Central / crates.io requirement, and no reason to cap these stacks at L2. (`stack-init` checks for `npx` at L3 and prompts to install Node if it's missing.)
 

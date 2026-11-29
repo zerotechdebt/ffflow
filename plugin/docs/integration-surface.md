@@ -83,6 +83,10 @@ These support FFFlow's own execution workflow and stay free to evolve together, 
 - How `work-epic` reads the epic's title and body (today the cartridge's `view` verb, which is `gh issue view <epic-number>` on GitHub).
 - The tracker verbs inside the capture cartridges, and their names (see below).
 
+## Project-facing cartridges
+
+Separate from this surface, projects can ship their own cartridges in `.ffflow/cartridges/<port>/<name>.md`. That interface (port names, the lookup rule, the manifest fields, and each port's contract, which includes the tracker verb names) is versioned for projects per [`cartridges.md`](cartridges.md): breaking it is a major bump. It gives integrators nothing to rely on beyond what's above.
+
 ## Not yet in the surface
 
 Integrator needs FFFlow hasn't adopted. Each becomes part of the surface when it ships.
