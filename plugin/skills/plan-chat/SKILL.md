@@ -47,7 +47,7 @@ Where `<plan-dir>` = `/tmp/ffflow-plans/<project-hash>/<slug>/` (project-hash fr
 1. Read `.ffflow/config.yaml`. If absent, prompt the user to run `/init-ffflow` first and stop.
 2. Ask for a short kebab-case slug for the plan (e.g. `auth-token-refresh`).
 3. Create `<plan-dir>/`. If one already exists for this slug, offer to resume rather than overwrite.
-4. Write a skeleton `plan.md` with the three phase headings and the slug + level recorded at the top.
+4. Write a skeleton `plan.md` with the three phase headings and the slug + level recorded at the top. When planning a roadmap phase, also record `Source: <its phases/phase-N.md>` and copy its `Delivers:` line, if it has one, unchanged.
 5. Write `metadata.json` with `phase: chat-incomplete`.
 
 ### 1. Understanding
