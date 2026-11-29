@@ -26,7 +26,8 @@ Console report.
 
 - Level (default L0).
 - Stack (one of `python`, `typescript`, `java`, `polyglot` — resolves to a cartridge under `stack/`).
-- `.ffflow/stack.yaml` overrides if present, including `justfile_maturity` (0–4; absent means 0) and `vulns_threshold` (absent means critical).
+- `.ffflow/stack.yaml` overrides if present, including `justfile_maturity` (0–4; absent means 0), `compliance` (with `compliance.vulns_threshold`, or 0.4.4's top-level `vulns_threshold`; absent means critical), `deploy` and `runtime`.
+- Port keys in `.ffflow/config.yaml`: `branches`, `affected`, `test_tiers`.
 
 If no config: report "no FFFlow config; run /init-ffflow first" and exit.
 
@@ -54,11 +55,19 @@ Mark each as `OK`, `missing`, `misconfigured`, or `lower-than-floor`.
 - Baseline `justfile` recipes present (`test`, `lint`, `lint-check`, `format`, `format-check`, `typecheck`, `coverage`, `check-all`)? `check-all`, hooks and CI call the check-only recipes, never `format`/`lint`?
 - Pattern groups present for every tier up to `justfile_maturity` (orthogonal to FFFlow level). Recipes from a higher tier are fine; report them, don't demand the rest. Cartridges live under `skills/justfile/cartridges/`:
   - Tier 1: `tier-1-quality.md` (test-watch, integration-test, complexity, loc, duplicates, slowtests)
-  - Tier 2: `tier-2-security.md` (vulns, vulns-fix, lic, sbom, doctor). `vulns` must be check-only (no `--fix`); its floor is `vulns_threshold` in `.ffflow/stack.yaml` (absent means critical).
-  - Tier 3: `tier-3-advanced.md` (deploy, migrate, logs, status)
+  - Tier 2: `tier-2-security.md` (vulns, vulns-fix, licenses, sbom, secrets, doctor). Every scanner must be check-only (no `--fix`); `vulns`' floor is `compliance.vulns_threshold` (or top-level `vulns_threshold`; absent means critical). A `lic` recipe with no `licenses` is the pre-0.5.0 name: report it, suggest the rename plus `alias lic := licenses`.
+  - Tier 3: `tier-3-advanced.md` (test-smart, migrate, logs, status; deploy and promote when `deploy.target` is set)
   - Tier 4 (polyglot only): `tier-4-polyglot.md`
-- Git hooks installed?
-- CI workflow installed (`ffflow-ci.yml`)?
+- Port recipes present for every port key that's set (the `justfile` skill's Ports section): `test_tiers` → `test-tier`; `affected.adapter` → an `affected` whose body matches the adapter (`turbo` / `nx` / `git diff`); `deploy.target` → `deploy` (with the `_deploy-guard` dependency) and `promote`; `runtime.kind: compose` → `dev-up`, `dev-down`, `seed`.
+- No recipe hard-codes a branch (`grep -nE 'origin/main|--changed main' justfile`). Report hits; `affected` / `_pr_base` replace them.
+- **Test tiers cover the full suite.** With `test_tiers`, every tier under `tiers` appears in `run.merge` or `run.nightly` (or one of them is `all`). A tier only `local` or `pr` runs is a gap: the full suite runs nowhere.
+- **Suppressions.** If the suppressions file exists (`compliance.suppressions`, default `.ffflow/suppressions.yaml`), list entries that are expired, expire within 14 days, or lack `reason` / `expires`. Expired entries fail their scanner.
+- **Mechanical checks.** For each of `check-architecture` and `check-docs`: recipe present? `check-docs` also needs the vendored script:
+  - `.ffflow/bin/doc_staleness.py` missing → `✗` (the recipe can't run).
+  - present but differs from the plugin's copy (`cmp -s .ffflow/bin/doc_staleness.py "${CLAUDE_PLUGIN_ROOT}/skills/audit/scripts/doc_staleness.py"`) → `~ stale vendored copy`; re-run `/fff:stack-init` to refresh it.
+  - `check-architecture` present but no layer-rules config (`.importlinter`, `[tool.importlinter]`, `.dependency-cruiser.cjs`) → note only: it's the configured no-op.
+- Git hooks installed? Pre-push runs `check-architecture` / `check-docs` when the recipes exist?
+- CI workflow installed (`ffflow-ci.yml`)? Its triggers match `branches` (no hard-coded `main` when `branches.pr_base` / `trunk` say otherwise)? With `test_tiers`: gate 2 runs `just test-tier pr`, and `ffflow-merge.yml` and `ffflow-nightly.yml` exist?
 
 ### 5. FFFlow adoption checks
 
@@ -85,6 +94,9 @@ Toolchain
 Justfile
   Baseline interface           ✓
   Tier 1 patterns (quality)        partial — missing slowtests, duplicates
+  test-tier (test_tiers set)   ✓  e2e runs in nightly only
+  check-architecture           ✓  (no layer rules configured)
+  check-docs                   ~  .ffflow/bin/doc_staleness.py differs from the plugin's copy
 
 Infrastructure
   pre-commit hook              ✓
@@ -96,7 +108,7 @@ FFFlow adoption
   .ffflow/audit.yaml           ✓
   docs/specs/                  ✓ (8 spec files)
 
-Summary: 3 gaps at L1.
+Summary: 4 gaps at L1.
 Next: /stack-init                                # apply missing pieces
       /stack-init upgrade quality                # add just the Tier 1 patterns
       /stack-assess --target-level L2            # see what L2 would require

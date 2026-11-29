@@ -1,6 +1,6 @@
 ---
 name: justfile
-description: Justfile interface and maturity model for FFFlow — baseline recipes every project implements (test, lint, format, format-check, lint-check, check-all, etc.) plus tier cartridges (Tier 1 quality, Tier 2 security, Tier 3 advanced, Tier 4 polyglot orchestration).
+description: Justfile interface and maturity model for FFFlow — baseline recipes every project implements (test, lint, format, format-check, lint-check, check-all, etc.), config-driven port recipes (affected, test-tier, compliance scanners, deploy/promote, dev-up/dev-down), plus tier cartridges (Tier 1 quality, Tier 2 security, Tier 3 advanced, Tier 4 polyglot orchestration).
 ---
 
 # justfile
@@ -112,6 +112,51 @@ At L3, `check-all` includes `spec-audit` (but NOT `mutate` — slow gates kill t
 check-all: format-check lint-check typecheck coverage spec-coverage spec-audit
 ```
 
+## Ports: config-driven recipes
+
+Some recipes vary by project along a named dimension, a **port**. The project picks an adapter in config; the recipe body comes from that adapter's cartridge. Every port key is optional, and an absent key means the pre-0.5.0 behavior.
+
+| Port | Recipes | Config | Cartridge |
+|---|---|---|---|
+| Affected graph | `affected` (used by `test-smart`) | `affected.adapter`, `branches.pr_base` in `.ffflow/config.yaml` | [`cartridges/affected.md`](cartridges/affected.md) |
+| Test tiers | `test-tier TIER` | `test_tiers` in `.ffflow/config.yaml` | [`cartridges/test-tiers.md`](cartridges/test-tiers.md) |
+| Mechanical checks | `check-architecture`, `check-docs` | the audit cartridges' tool configs | `audit` skill (`architecture`, `claude-md` cartridges) |
+| Compliance | `vulns`, `licenses`, `sbom`, `secrets` | `compliance` in `.ffflow/stack.yaml` | [`cartridges/tier-2-security.md`](cartridges/tier-2-security.md) |
+| Deploy target | `deploy ENV`, `promote` | `deploy` in `.ffflow/stack.yaml`, `branches.promotion` | [`cartridges/tier-3-advanced.md`](cartridges/tier-3-advanced.md) + `targets/` |
+| Local runtime | `dev-up`, `dev-down`, `dev-env`, `seed` | `runtime.kind` in `.ffflow/stack.yaml` | [`cartridges/tier-3-advanced/runtime/compose.md`](cartridges/tier-3-advanced/runtime/compose.md) |
+
+**Say when config overrides a default.** A recipe that uses a config value instead of its default prints one line to stderr naming the value and its file, for example `branch model: pr_base=integ (from .ffflow/config.yaml)`. Stdout stays clean for callers that parse it.
+
+**Reading config.** Port recipes read `.ffflow/*.yaml` with this private helper (stdlib-free; `awk` only). It walks block mappings by indentation and returns a leaf's value as written: a scalar, or a flow list or map (`[unit, integration]`, `{ deny: [GPL-3.0] }`) for the caller to split. It doesn't read block lists (`- unit`) or keys nested inside a flow map, so write port config as block mappings with flow-style leaves, as the cartridges show. Include it once per justfile.
+
+```just
+# Print the value at a dotted PATH in a .ffflow YAML file (MODE=keys: the mapping's child keys); nothing when absent
+_yaml FILE PATH MODE='value':
+    @test -f "{{FILE}}" && awk -v want="{{PATH}}" -v mode="{{MODE}}" -v q="'" ' \
+        /^[[:space:]]*(#|-|$)/ { next } \
+        { ind = match($0, /[^ ]/) - 1; line = substr($0, ind + 1); c = index(line, ":"); if (c == 0) next; \
+          key = substr(line, 1, c - 1); val = substr(line, c + 1); \
+          while (n > 0 && ids[n] >= ind) n--; n++; ids[n] = ind; ks[n] = key; \
+          p = ks[1]; for (i = 2; i <= n; i++) p = p "." ks[i]; \
+          sub(/^[ \t]+/, "", val); sub(/[ \t]+#.*$/, "", val); sub(/[ \t]+$/, "", val); \
+          gsub("^[\"" q "]|[\"" q "]$", "", val); \
+          if (mode == "keys") { if (p == want "." key) print key; next } \
+          if (p == want) { print val; exit } }' "{{FILE}}" || true
+
+# Print the PR base branch: branches.pr_base, else branches.trunk, else main
+_pr_base:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    b=$(just _yaml .ffflow/config.yaml branches.pr_base)
+    [ -n "$b" ] || b=$(just _yaml .ffflow/config.yaml branches.trunk)
+    if [ -n "$b" ]; then echo "branch model: pr_base=$b (from .ffflow/config.yaml)" >&2; else b=main; fi
+    echo "$b"
+```
+
+No recipe hard-codes `main` or `origin/main`. Recipes that need a base call `_pr_base` (or `_affected-base`, from the affected cartridge).
+
+**Interface check.** A port's recipes are required once its config is set: `test_tiers` → `test-tier`; `affected.adapter` → `affected` from that adapter; `runtime.kind: compose` → `dev-up`, `dev-down`, `seed`; `deploy.target` other than `none` → `deploy`, `promote`. The mechanical checks are enabled by having the recipe (see the `audit` skill).
+
 ## Rules
 
 - **Exact names, true comments.** Recipe names must match; tooling calls them. Every recipe carries a one-line comment saying what it does in this project. A cartridge's comment is the default wording for the default recipe. When your recipe differs (a severity, a threshold, an allow-list in place of a deny-list), its comment says what it really does.
@@ -129,8 +174,8 @@ Five tiers. Start at 0. Add tiers when needed. YAGNI applies at every step.
 |---|---|---|---|
 | 0 | Baseline (above) | — | All projects, no exceptions |
 | 1 | Quality patterns: test-watch, integration-test, complexity, loc, duplicates, slowtests | `cartridges/tier-1-quality.md` | Setting up CI/CD; multi-developer; fast feedback wanted |
-| 2 | Security: vulns, vulns-fix, lic, sbom, doctor | `cartridges/tier-2-security.md` | Deploying to production; compliance |
-| 3 | Production: test-smart, deploy, migrate, logs, status | `cartridges/tier-3-advanced.md` | Production deployment; database-backed |
+| 2 | Security and compliance: vulns, vulns-fix, licenses, sbom, secrets, doctor | `cartridges/tier-2-security.md` | Deploying to production; compliance |
+| 3 | Production: test-smart, deploy, promote, migrate, logs, status; local runtime (dev-up, dev-down, seed) | `cartridges/tier-3-advanced.md` | Production deployment; database-backed |
 | 4 | Polyglot: multi-language orchestration | `cartridges/tier-4-polyglot.md` | Monorepo / multiple languages |
 
 Cartridges are markdown files under `cartridges/`. Load only the cartridge(s) for tiers you're activating.
@@ -162,7 +207,7 @@ Cartridges are markdown files under `cartridges/`. Load only the cartridge(s) fo
 
 Missing required recipes are a finding. Stubs satisfy the requirement.
 
-Plus the recipes of every tier up to the declared `justfile_maturity`.
+Plus the recipes of every tier up to the declared `justfile_maturity`, plus the port recipes whose config is set (see Ports).
 
 ## Stack implementations
 
@@ -178,3 +223,4 @@ See the `stack` skill's cartridges (`python.md`, `typescript.md`, `java.md`, `po
 - Skipping Tier 0. Baseline is non-negotiable.
 - Adding all tiers upfront. YAGNI.
 - Blocking on `spec-audit` failures in local dev. CI-only gate.
+- Hard-coding `origin/main` (or any branch) in a recipe. Read the base from `branches` via `_pr_base`.
