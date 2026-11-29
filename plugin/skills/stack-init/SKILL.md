@@ -35,7 +35,7 @@ Absorbs the former `justfile-init` skill — justfile bootstrapping happens here
 ## Dependencies
 
 - The `stack` skill (specifically the cartridge matching `.ffflow/config.yaml stack:`).
-- The `justfile` skill (baseline + tier-appropriate cartridges).
+- The `justfile` skill (baseline + a cartridge per tier up to `justfile_maturity` in `.ffflow/stack.yaml`).
 - `git-hooks` and `ci-gates` for hooks and CI workflow.
 
 ## Idempotency
@@ -93,6 +93,8 @@ Apply in this order:
 
 1. Stack config files (so language tooling can find its config).
 2. Install dependencies (`uv pip install -e ".[dev]"` or `pnpm install`).
+   - **TypeScript stacks:** approve the toolchain's build scripts first (§4c), or pnpm 10+ fails the install with `ERR_PNPM_IGNORED_BUILDS`. Make sure `package.json` has `"packageManager": "pnpm@<version>"` (the installed `pnpm --version`): CI's `pnpm/action-setup` reads it.
+   - **Versions:** cartridge devDeps templates name a "known-good as of" date. Check each major against the registry (`pnpm view <pkg> version` on TypeScript stacks) before writing, and use the current one where the ecosystem has moved on.
    - **At L3, also verify `npx` is on PATH** (`npx --version`). specdrive — the RID-traceability CLI — is a language-agnostic tool distributed on npm and run via `npx specdrive`, regardless of the project's stack. It audits the Gherkin specs + JUnit XML, not the source, so a Python/Java/Rust project needs Node/npm available *only* to run specdrive. If `npx` is missing, surface:
 
      ```
@@ -136,6 +138,39 @@ The underlying error follows:
 ```
 
 Then show the tool's actual output. The hint short-circuits 30 minutes of debugging for users who don't know to check env vars.
+
+### 4c. pnpm build-script approval (TypeScript stacks)
+
+pnpm 10+ does not run dependency build scripts unless the project approves them. An unapproved one fails the install with `ERR_PNPM_IGNORED_BUILDS` (for example `Ignored build scripts: esbuild@…`). The FFFlow toolchain pulls in packages that need theirs: `esbuild` (via Vite, Vitest and Storybook), and on `typescript-ui` also `playwright`.
+
+**Before the install**, approve the known toolchain builds in `pnpm-workspace.yaml` (create the file if it's missing; a single-package repo can have one). The key changed across pnpm versions, so write both:
+
+```yaml
+# Dependency build scripts this project allows (FFFlow toolchain).
+# pnpm 10 reads onlyBuiltDependencies; later pnpm reads allowBuilds.
+onlyBuiltDependencies:
+  - esbuild
+  - playwright        # typescript-ui only
+allowBuilds:
+  esbuild: true
+  playwright: true    # typescript-ui only
+```
+
+Merge into existing keys; never drop an approval or a denial the project already has. Approve only packages the cartridge installs. A dependency the project added is the project's decision, not this skill's.
+
+**If the error appears anyway** (another dependency, or a pnpm version that reads a different key), surface it before the raw output:
+
+```
+pnpm refused to run a dependency's build script (ERR_PNPM_IGNORED_BUILDS).
+pnpm 10+ runs install scripts only for packages the project approves.
+The packages it skipped are listed below. To approve them, either:
+  - run `pnpm approve-builds` and pick them, or
+  - add them under allowBuilds (or onlyBuiltDependencies on pnpm 10) in
+    pnpm-workspace.yaml,
+then re-run the install.
+```
+
+Don't approve unlisted packages on the user's behalf. A build script runs arbitrary code at install time.
 
 ### 4b. Seed CLAUDE.md for scaffolding it created
 
@@ -183,7 +218,7 @@ Replaces the former `/justfile-init upgrade <pattern>` flow:
 /stack-init upgrade <pattern>   # add one specific pattern without full upgrade
 ```
 
-`<pattern>` is one of the justfile tier cartridges: `quality` (Tier 1), `security` (Tier 2), `advanced` (Tier 3), `polyglot` (Tier 4). Each loads its cartridge from the `justfile` skill.
+`<pattern>` is one of the justfile tier cartridges: `quality` (Tier 1), `security` (Tier 2), `advanced` (Tier 3), `polyglot` (Tier 4). Each loads its cartridge from the `justfile` skill. Adding a whole tier raises `justfile_maturity` in `.ffflow/stack.yaml` to that tier; adding single recipes does not.
 
 ## Anti-patterns
 

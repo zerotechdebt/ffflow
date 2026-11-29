@@ -57,7 +57,9 @@ When the gate trips, report *which* lines matched so the user can see whether th
 - Read any draft spec delta or Gherkin files in the plan dir.
 - If the plan references existing spec entries (e.g., "extends `docs/specs/auth.md` Rule 3"), open those too.
 
-### 2. Propose task boundaries
+### 2. Draft the task files
+
+Cut the plan into tasks and write them to disk **before** asking for review. Reviewing scope, out-of-scope and acceptance takes the full task bodies, not one-line titles in chat.
 
 A good chess move is:
 
@@ -68,23 +70,7 @@ A good chess move is:
 
 **UI work (stack includes `typescript-ui`): decompose component-first.** Per `component-driven-ui`, a feature with a UI splits so the presentational components come *before* the container that wires them. Earlier tasks build and prove atoms/molecules/organisms (component + story + test); a later task integrates the proven components into the app. A task that wires an unbuilt component into app code is mis-scoped — split the component out. The "no app import before proven" ordering becomes a task dependency: the integration task `depends on` the component tasks.
 
-Propose 3–8 tasks. Present them to the user as a short list:
-
-```
-Proposed tasks:
-  1. Add password complexity Rule + validator port (no UI changes)
-  2. Wire password validator into signup adapter
-  3. Add token-refresh threshold logic (depends on 1)
-  4. Update CLI auth flow to use new validator (depends on 2)
-
-Looks right? Anything to split, merge, or reorder?
-```
-
-Iterate with the user until they confirm.
-
-### 3. Write task files
-
-One file per chess move. Body shape varies by level:
+Draft 3–8 tasks. Write one file per chess move to `<plan-dir>/tasks/task-N.md`, numbered in dependency order. Body shape varies by level:
 
 #### L0 (prose)
 
@@ -153,16 +139,28 @@ Each task ends with:
 - `## Acceptance` — checklist.
 - `## Depends on` — other tasks by id, or "None."
 
-### 4. Interactive review
+### 3. Review the files with the user
 
-For each task, ask:
+Point the user at the files, with a one-line index so they can find their way:
+
+```
+Drafted 4 tasks in <plan-dir>/tasks/ — please review the files:
+  task-1.md  Add password complexity Rule + validator port (no UI changes)
+  task-2.md  Wire password validator into signup adapter
+  task-3.md  Add token-refresh threshold logic (depends on 1)
+  task-4.md  Update CLI auth flow to use new validator (depends on 2)
+
+Anything to split, merge, reorder, or rescope?
+```
+
+For each task, check with the user:
 - Is this freestanding? (Could it merge alone?)
 - Is the out-of-scope list honest? (No scope creep?)
 - Is the test writable before the code? (If no, rewrite the task.)
 
-Iterate. Don't move on until the user signs off.
+**Iterate in place.** Edit the task files themselves; don't restate tasks in chat or keep a second copy. A split adds a file, a merge removes one, a reorder renumbers files and their `Depends on` lines. Don't move on until the user signs off on the files.
 
-### 5. Update metadata and report
+### 4. Update metadata and report
 
 `metadata.json`:
 ```json
@@ -198,6 +196,7 @@ Re-running:
 - Don't write infrastructure-only tasks ("set up CI") — those go in `stack-init`.
 - Don't write test-only tasks at L2+ — tests travel with the implementation. Exception: characterize backfill tasks, which are intentionally tests-only.
 - Don't propose 12 tiny tasks. Anything more than 8 means the plan was too big.
+- Don't ask for sign-off on a chat list of titles. Write the files, then review them.
 - Don't strand the spec change. Each task's PR carries its spec delta.
 
 ## Quality checks before sealing

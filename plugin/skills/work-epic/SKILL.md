@@ -124,11 +124,29 @@ Match the project's commit style (run `git log --oneline -10` first to see the c
 
 ### Step 4 — Open the PR
 
+Read the epic's title and description straight from the umbrella issue. `<epic-id>` is its issue number, so no search is needed (and none would work reliably: captured epic titles are `Epic: <plan title>`, with no id in them). For GitHub:
+
+```bash
+gh issue view <epic-id> --json title,body
+```
+
+Use its title for the PR title, minus any leading `Epic:` prefix, and its body as the basis for the PR Summary.
+
+Check whether the PR base is the repo's default branch:
+
+```bash
+gh repo view --json defaultBranchRef -q .defaultBranchRef.name
+```
+
+GitHub only honors closing keywords (`Closes #NN`) on PRs into the default branch. If the base (`main`) isn't it, the task issues won't close on merge, so say so at the top of the PR body (the `> Note` line below) and rely on Step 7. If the base is the default branch, drop the note.
+
 Push and open the PR:
 
 ```bash
 git push -u origin epic/<epic-id>
 gh pr create --base main --title "Epic <epic-id> — <epic title>" --body "$(cat <<'EOF'
+> Note: this PR targets `main`, which is not the default branch (`<default>`). GitHub will not auto-close the task issues on merge; they are closed explicitly after merge.
+
 ## Summary
 <one-paragraph epic summary>
 
@@ -141,12 +159,6 @@ gh pr create --base main --title "Epic <epic-id> — <epic title>" --body "$(cat
 EOF
 )"
 ```
-
-Pull the epic's title and description from the umbrella issue. For GitHub:
-```bash
-gh issue list --search "Epic <epic-id>" --state all --json number,title,body --limit 5
-```
-Pick the one whose title starts with `Epic <epic-id> — …`. Use its title for the PR title and its body as the basis for the PR Summary.
 
 ### Step 5 — Holistic epic review (subagent)
 
@@ -169,7 +181,7 @@ Print the PR URL. Explicitly ask the user to approve the merge.
 
 Once the PR has merged (the user either merged themselves or asked you to merge after approving), do this cleanup pass:
 
-1. Close each per-task issue with a back-link to the PR. `gh issue close` only takes one issue per invocation:
+1. Close each per-task issue with a back-link to the PR. This step is what closes them: the epic PR carries no closing keywords, and GitHub ignores those anyway when the base isn't the default branch. Skip any issue already closed. `gh issue close` only takes one issue per invocation:
    ```bash
    gh issue close <NN> -c "Landed in PR #<PR> (epic <epic-id>)."
    ```
@@ -212,3 +224,4 @@ Once the PR has merged (the user either merged themselves or asked you to merge 
 - Squashing before review passes. Lose the intermediate commits before they've been judged.
 - Merging without user approval. Even if PR is green.
 - Cleanup before merge. Issues stay open until the PR is actually in `main`.
+- Searching for the epic by title. `<epic-id>` is the issue number; `gh issue view` it.

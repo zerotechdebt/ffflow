@@ -1,5 +1,5 @@
-import type { Meta, StoryObj } from '@storybook/react'
-import { expect, userEvent, fn, within } from '@storybook/test'
+import type { Meta, StoryObj } from '@storybook/react-vite'
+import { expect, userEvent, fn, within } from 'storybook/test'
 import { Button } from './Button'
 
 // A story is a VIGNETTE of one state. Cover the reasonable states, not just the happy path.

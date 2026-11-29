@@ -1,12 +1,14 @@
 import type { StorybookConfig } from '@storybook/react-vite'
 
 // React lane. Stories are the visual catalog of every reasonable component state.
+// Storybook 9+ folded controls, actions, viewport and interactions into core;
+// there is no addon-essentials or addon-interactions to list.
 const config: StorybookConfig = {
   stories: ['../src/components/**/*.stories.@(ts|tsx)'],
   addons: [
-    '@storybook/addon-essentials',
-    '@storybook/addon-interactions', // play() functions = interaction tests
+    '@storybook/addon-docs',
     '@storybook/addon-a11y', // accessibility checks across the story set (L2+)
+    '@storybook/addon-vitest', // play() functions run as Vitest tests (`just test-stories`)
   ],
   framework: { name: '@storybook/react-vite', options: {} },
 }

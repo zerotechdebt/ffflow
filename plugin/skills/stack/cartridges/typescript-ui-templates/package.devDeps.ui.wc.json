@@ -1,18 +1,19 @@
 {
   "devDependencies": {
-    "storybook": "^8.3",
-    "@storybook/web-components-vite": "^8.3",
-    "@storybook/addon-essentials": "^8.3",
-    "@storybook/addon-interactions": "^8.3",
-    "@storybook/addon-a11y": "^8.3",
-    "@storybook/test-runner": "^0.19",
-    "@vitest/browser": "^2.0",
-    "playwright": "^1.47",
-    "style-dictionary": "^4.1",
-    "vite": "^5.4"
+    "storybook": "^10.6",
+    "@storybook/web-components-vite": "^10.6",
+    "@storybook/addon-a11y": "^10.6",
+    "@storybook/addon-docs": "^10.6",
+    "@storybook/addon-vitest": "^10.6",
+    "@testing-library/jest-dom": "^8.0",
+    "@vitest/browser": "^5.1",
+    "@vitest/browser-playwright": "^5.1",
+    "playwright": "^1.65",
+    "style-dictionary": "^5.8",
+    "vite": "^8.4"
   },
   "dependencies": {
-    "lit": "^3.2",
-    "@awesome.me/webawesome": "^3.0"
+    "lit": "^3.3",
+    "@awesome.me/webawesome": "^3.15"
   }
 }

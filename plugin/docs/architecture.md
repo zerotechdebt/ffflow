@@ -295,6 +295,8 @@ auditors:
 
 ```yaml
 extends: typescript-stack
+justfile_maturity: 2            # justfile tier 0–4; absent means 0
+vulns_threshold: high           # Tier 2 `vulns` severity floor: low | moderate | high | critical; absent means critical
 dimensions:
   test_runner: { tool: jest }
   coverage_threshold_line: 90
@@ -347,8 +349,9 @@ docs/
 │           └── phase-2.md
 └── tasks/                    # task work items (markdown backend only)
     └── <slug>/
-        ├── EPIC-phase-1.md
-        ├── task-1.md
+        ├── phase-1/
+        │   ├── EPIC.md
+        │   └── task-1.md     # task numbers restart per phase
         └── ...
 ```
 
@@ -642,7 +645,7 @@ Folded into one `justfile` skill with tier cartridges. Folds aug-just in as FFFl
 
 - `justfile/SKILL.md` — Baseline interface (test, lint, format, check-all, etc.) + the 5-tier maturity model.
 - `cartridges/tier-1-quality.md` — test-watch, integration-test, complexity, loc, duplicates, slowtests.
-- `cartridges/tier-2-security.md` — vulns, lic, sbom, doctor.
+- `cartridges/tier-2-security.md` — vulns (check-only, `vulns_threshold`), vulns-fix, lic, sbom, doctor.
 - `cartridges/tier-3-advanced.md` — deploy, migrate, logs, status.
 - `cartridges/tier-4-polyglot.md` — multi-language recipe extensions (the structural shape lives in `stack/cartridges/polyglot.md`).
 

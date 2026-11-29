@@ -7,9 +7,17 @@ Add Tier 2 justfile recipes — security scanning and compliance. Adopted when a
 ## Recipes
 
 ```just
-# Vulnerability scanning (CRITICAL severity, fixable only)
+# Severity floor for `vulns`: low | moderate | high | critical (default critical).
+# Set `vulns_threshold:` in .ffflow/stack.yaml; this line reads it.
+vulns_threshold := `sed -n 's/^vulns_threshold:[[:space:]]*\([a-z]*\).*/\1/p' .ffflow/stack.yaml 2>/dev/null | grep . || echo critical`
+
+# Vulnerability scan: fail on findings at or above vulns_threshold. Never modifies files.
 vulns:
-    <stack-specific scanner>
+    <stack-specific scanner, check-only, at {{vulns_threshold}}>
+
+# Apply available vulnerability fixes (rewrites manifests / lockfile). Run by people, never by CI.
+vulns-fix:
+    <stack-specific fixer>
 
 # License compliance check (fail on GPL/LGPL/AGPL in prod deps unless allowlisted)
 lic:
@@ -37,8 +45,21 @@ The recipe bodies live in one file per stack under `tier-2-security/`. Load only
 
 Adding a stack = add one file in `tier-2-security/`; do not edit this concept file.
 
+## Severity threshold
+
+`vulns` fails on findings at or above a floor the project sets in `.ffflow/stack.yaml`, next to `justfile_maturity`:
+
+```yaml
+justfile_maturity: 2
+vulns_threshold: high      # low | moderate | high | critical; absent means critical
+```
+
+Absent means `critical`, the old default. The justfile reads the key into the `vulns_threshold` variable above, so the policy lives in one place and the recipe comment can say what it really does. Scanners that can't filter by severity (pip-audit, cargo-deny) fail on any finding not explicitly ignored; their per-language files say so.
+
 ## Rules
 
+- **`vulns` is check-only.** It reports and exits non-zero; it never rewrites a manifest or lockfile. A gate that "fixes" in CI passes a tree nobody committed, and locally it leaves surprise changes behind.
+- **Fixing is `vulns-fix`**, run by a person, reviewed, and committed like any other dependency change. Never in CI or hooks.
 - **`vulns` runs on every PR in CI** (gates the merge).
 - **`lic` runs on every PR in CI** (gates the merge for prod-dep changes).
 - **`sbom` runs in CI on release builds** (artifact).
@@ -47,14 +68,15 @@ Adding a stack = add one file in `tier-2-security/`; do not edit this concept fi
 
 ## CI integration
 
-`ci-gates` workflow includes (at justfile maturity ≥ 2):
+`ci-gates` workflow includes (at `justfile_maturity` ≥ 2):
 
 ```yaml
   gate-security:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - run: <stack install>
+      - uses: actions/checkout@v7
+      - <stack setup steps, per ci-gates>
+      - uses: extractions/setup-just@v4
       - name: Vulnerabilities
         run: just vulns
       - name: Licenses
@@ -78,6 +100,8 @@ Match the stack's tool format. Audit the file as part of `/audit --type architec
 ## Anti-patterns
 
 - Suppressing vulnerability findings without an issue tracking the suppression. Each suppression has an expiry date.
+- A `vulns` recipe with `--fix`. Scanning and fixing are separate recipes.
+- Raising `vulns_threshold` to make a finding go away. Fix it, or suppress that one finding with a tracked expiry.
 - Permitting all licenses ("we'll deal with it later"). Pick the policy and enforce it.
 - Running `sbom` on every commit. It's slow and the artifact is only needed at release.
 - Skipping `doctor` for new developers. Ten minutes of "doctor failed → fix" saves an hour of "tests fail mysteriously."

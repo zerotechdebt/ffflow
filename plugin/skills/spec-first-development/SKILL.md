@@ -105,7 +105,7 @@ Don't write scenarios spanning multiple contexts. Each scenario is testable with
 
 ## The audit gates the PR
 
-CI runs `/audit --ci` on every PR. Every spec change has step definitions and passing tests. Every code change maintains existing spec compliance. Coverage thresholds are met. No structural violations.
+CI runs the level's gates on every PR (`ci-gates`), and `/audit` runs before review. Every spec change has step definitions and passing tests. Every code change maintains existing spec compliance. Coverage thresholds are met. No structural violations.
 
 A PR that changes specs without implementing them fails. A PR that breaks existing specs fails. The audit is the automated enforcer.
 

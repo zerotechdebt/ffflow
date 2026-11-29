@@ -100,8 +100,19 @@ _no_tests:
 format:
     @if [ "$(just _empty)" = "yes" ]; then echo "format: no Java sources yet"; else mvn -q spotless:apply; fi
 
+format-check:
+    @if [ "$(just _empty)" = "yes" ]; then echo "format-check: no Java sources yet"; else mvn -q spotless:check; fi
+
+# SpotBugs has no auto-fix, so lint and lint-check run the same check.
 lint:
     @if [ "$(just _empty)" = "yes" ]; then echo "lint: no Java sources yet"; else mvn -q spotbugs:check; fi
+
+lint-check:
+    @if [ "$(just _empty)" = "yes" ]; then echo "lint-check: no Java sources yet"; else mvn -q spotbugs:check; fi
+
+# javac is the type checker: compile main and test sources without running tests.
+typecheck:
+    @if [ "$(just _empty)" = "yes" ]; then echo "typecheck: no Java sources yet"; else mvn -q test-compile; fi
 
 test:
     @if [ "$(just _no_tests)" = "yes" ]; then echo "test: no tests yet"; else mvn -q test; fi
@@ -109,7 +120,7 @@ test:
 coverage:
     @if [ "$(just _no_tests)" = "yes" ]; then echo "coverage: no tests yet"; else mvn -q verify; fi
 
-check-all: format lint coverage
+check-all: format-check lint-check typecheck coverage
     @echo "All checks passed"
 
 clean:
