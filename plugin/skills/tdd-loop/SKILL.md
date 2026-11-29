@@ -20,6 +20,11 @@ Same loop at every level. The artifacts scale.
 5. **Refactor under green.** Tests stay green throughout. If they go red during refactor, revert and try smaller steps.
 6. **Repeat** for the next chunk of acceptance.
 
+## Which tests the loop runs
+
+- **Inside the loop** (steps 3–5): the tests you're writing, plus whatever is fast enough to rerun on every save. `just test-smart` (Tier 3) runs what changed since the PR base.
+- **The local gate**, before a commit leaves the machine: `just test` by default. With `test_tiers` in `.ffflow/config.yaml`, run `just test-tier local` instead, and say so in one line: `test tiers: local runs unit (from .ffflow/config.yaml)`. The slower tiers run in CI (`pr`, `merge`, `nightly`); see the `justfile` skill's `test-tiers` cartridge.
+
 ## Per-level artifact mapping
 
 The discipline is the same; what counts as a "test" varies.

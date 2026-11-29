@@ -64,6 +64,24 @@ source_globs:
 
 The justfile's `_member_paths` recipe respects this override when present. Use sparingly — the native path covers the vast majority of cases. If you find yourself reaching for this often, that's a signal the project's layout is fighting the package manager and worth straightening out at that level instead.
 
+### Port keys
+
+`.ffflow/stack.yaml` also carries the toolchain-level port keys. They choose recipe bodies, not dimensions, and live with the `justfile` skill (Ports section):
+
+```yaml
+justfile_maturity: 2
+compliance:                  # Tier 2 scanners
+  vulns_threshold: high
+  evidence_dir: compliance/evidence
+deploy:
+  target: none               # none | k8s-gcp | ecs-aws | vercel
+  environments: [staging, prod]
+runtime:
+  kind: none                 # none | compose
+```
+
+All optional; absent means pre-0.5.0 behavior. Write the mappings in block style as above; only leaf values may be flow lists or maps (`[staging, prod]`), because the justfile's `_yaml` helper reads keys by indentation. The branch model, affected adapter and test tiers are project-level and live in `.ffflow/config.yaml`.
+
 ## Per-level expectations
 
 | Level | What activates |

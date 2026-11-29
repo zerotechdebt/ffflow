@@ -1,6 +1,6 @@
 ---
 name: ci-gates
-description: GitHub Actions workflow templates for FFFlow projects — runs level-appropriate quality gates as PR checks by calling the same justfile recipes as the git hooks.
+description: GitHub Actions workflow templates for FFFlow projects — runs level-appropriate quality gates as PR checks by calling the same justfile recipes as the git hooks. Branch triggers follow the branch model; test tiers add merge and nightly workflows; compliance scans upload evidence on merge and promotion.
 ---
 
 # ci-gates
@@ -20,13 +20,30 @@ Provide CI workflow templates that run FFFlow's quality gates as PR checks. The 
 
 ## Inputs
 
-- `.ffflow/config.yaml` — level, stack.
+- `.ffflow/config.yaml` — level, stack; optional `branches` (trunk, pr_base, promotion) and `test_tiers`.
+- `.ffflow/stack.yaml` — optional `justfile_maturity` and `compliance`.
+- The project's justfile — which optional recipes exist (`check-architecture`, `check-docs`, `test-tier`, Tier 2 scanners).
 - Optional `--workflow-file <path>` to override default `.github/workflows/ffflow-ci.yml`.
 
 ## Outputs
 
-- `.github/workflows/ffflow-ci.yml` written or updated.
+- `.github/workflows/ffflow-ci.yml` (PR checks) written or updated.
+- `.github/workflows/ffflow-merge.yml` (merge and promotion) when `test_tiers` is set, `branches.promotion.kind` isn't `none`, or `justfile_maturity` ≥ 2.
+- `.github/workflows/ffflow-nightly.yml` when `test_tiers` is set.
 - Optional: branch protection guidance for the user to apply manually (this skill doesn't `gh repo edit` settings).
+
+## Branch model
+
+Trigger branches come from `branches` in `.ffflow/config.yaml`, never from the template:
+
+| Placeholder | Value | Default |
+|---|---|---|
+| `<pr_base>` | `branches.pr_base` | `branches.trunk`, else `main` |
+| `<trunk>` | `branches.trunk` | `main` |
+| `<promotion.to>` | `branches.promotion.to` (kind `merge`) | — |
+| `<tag_pattern>` | `branches.promotion.tag_pattern` (kind `tag`) | `v*` |
+
+With no `branches` key, every placeholder is `main` and the workflows match pre-0.5.0. When a value comes from config, say so before writing: `branch model: trunk=integ, pr_base=integ (from .ffflow/config.yaml)`.
 
 ## Gate model
 
@@ -40,6 +57,10 @@ Four gates, but only the ones active at the project's level run.
 | 4. Maintainability | FFFlow audits (stub until a headless entry point exists); mutation tests (L3, weekly) | `mutate`, `spec-audit` | L1+ |
 
 Gates use the check-only recipes. `format` and `lint` rewrite files and never run in CI.
+
+**Mechanical audit checks** run in gate 1 at every level, each only when its recipe exists in the project's justfile: `check-architecture` (layer rules) and `check-docs` (CLAUDE.md drift; needs full history, so gate 1 checks out with `fetch-depth: 0`). They're the deterministic part of `/fff:audit`; the judgement audit is still the gate-4 stub. See the `audit` skill for their contracts.
+
+**Gate 2 with test tiers.** Without `test_tiers`, gate 2 runs `just test`, the full unit suite, as before. With it, gate 2 runs `just test-tier pr`, and the merge and nightly workflows run the rest (below).
 
 ## Tool versions
 
@@ -59,15 +80,16 @@ name: FFFlow CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [<pr_base>]
   push:
-    branches: [main]
+    branches: [<trunk>]        # drop this trigger when test_tiers is set: ffflow-merge.yml covers trunk
 
 jobs:
   gate-1-structure:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }            # check-docs and affected read history
       - uses: pnpm/action-setup@v6          # version comes from package.json "packageManager"
       - uses: actions/setup-node@v7
         with: { node-version: '24', cache: 'pnpm' }
@@ -79,6 +101,10 @@ jobs:
         run: just lint-check
       - name: Typecheck
         run: just typecheck
+      - name: Layer rules (check-architecture, when the recipe exists)
+        run: if just --summary | tr ' ' '\n' | grep -qx check-architecture; then just check-architecture; else echo "no check-architecture recipe"; fi
+      - name: CLAUDE.md drift (check-docs, when the recipe exists)
+        run: if just --summary | tr ' ' '\n' | grep -qx check-docs; then just check-docs; else echo "no check-docs recipe"; fi
 
   gate-2-correctness:
     needs: gate-1-structure
@@ -91,7 +117,7 @@ jobs:
       - uses: extractions/setup-just@v4
       - run: pnpm install --frozen-lockfile
       - name: Unit tests
-        run: just test
+        run: just test                      # with test_tiers: just test-tier pr
 
   gate-3-coverage:
     needs: gate-2-correctness
@@ -127,6 +153,119 @@ jobs:
 ```
 
 At `justfile_maturity` 1+, gate 4 can also run the Tier 1 `complexity` report (`just complexity`); it is informational by default.
+
+## Test tiers: merge and nightly workflows
+
+With `test_tiers` in `.ffflow/config.yaml` (see the `justfile` skill's `test-tiers` cartridge), the PR runs only the `pr` tier. **The full suite must still run somewhere:** every tier has to appear in `merge` or `nightly`, and `nightly: all` is the simple guarantee. Without `test_tiers`, none of this applies: the PR workflow runs the full `test`, as before.
+
+`.github/workflows/ffflow-nightly.yml`:
+
+```yaml
+name: FFFlow nightly
+
+on:
+  schedule:
+    - cron: '0 5 * * *'     # daily 05:00 UTC
+  workflow_dispatch: {}
+
+jobs:
+  tests-nightly:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: <trunk> }
+      - <stack setup steps (see Other stacks)>
+      - uses: extractions/setup-just@v4
+      - name: Nightly test tier
+        run: just test-tier nightly
+```
+
+## Merge and promotion workflow
+
+`.github/workflows/ffflow-merge.yml` runs on every push to trunk and on every promotion. Promotion follows `branches.promotion`: a push to `promotion.to` (kind `merge`), or a tag matching `tag_pattern` (kind `tag`). Drop the triggers that don't apply.
+
+```yaml
+name: FFFlow merge and promotion
+
+on:
+  push:
+    branches: [<trunk>, <promotion.to>]
+    tags: ['<tag_pattern>']
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - <stack setup steps>
+      - uses: extractions/setup-just@v4
+      - name: Merge test tier
+        if: github.ref == 'refs/heads/<trunk>'
+        run: just test-tier merge
+      - name: Promotion gate (branches.promotion.requires, on the promoted commit)
+        if: github.ref != 'refs/heads/<trunk>'
+        run: |
+          just test-tier all          # `full-suite`
+          # one `just <name>` line per other entry in branches.promotion.requires
+
+  compliance:                          # justfile_maturity >= 2
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }      # gitleaks reads history
+      - <stack setup steps>
+      - uses: extractions/setup-just@v4
+      - <install gitleaks (and syft, where sbom uses it)>
+      - name: Scans with evidence
+        run: just vulns && just licenses && just secrets && just sbom
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: compliance-evidence-${{ github.sha }}
+          path: <compliance.evidence_dir>/
+
+  deploy-prod:                         # only when deploy.target is set and this is a promotion
+    if: github.ref != 'refs/heads/<trunk>'
+    needs: [tests, compliance]
+    runs-on: ubuntu-latest
+    environment: production            # required reviewers here are the approval (approval: required)
+    steps:
+      - uses: actions/checkout@v7
+      - <stack setup steps, cloud auth (OIDC; see the target file)>
+      - uses: extractions/setup-just@v4
+      - name: Deploy
+        env: { DEPLOY_CONFIRM: 'deploy to prod' }
+        run: just deploy prod
+```
+
+- **The promotion gate runs on the promoted commit.** The `tests` job checks out the tag or the release-branch head, so `branches.promotion.requires` passes on exactly what ships, not on an earlier trunk build. `full-suite` means `just test-tier all` (plain `just test` without tiers); any other entry means `just <name>`.
+- **Approval** (`branches.promotion.approval: required`): for kind `tag`, create a GitHub environment (here `production`) with required reviewers; the `deploy-prod` job waits for them. For kind `merge`, require PR review on `promotion.to` with branch protection. `approval: none`: drop `environment:`. This skill doesn't create environments or protection rules; tell the user what to set.
+- **Evidence.** With `compliance.evidence_dir` set, each scan writes its report under `<evidence_dir>/<tag-or-sha>/` and the job uploads that folder. It records what the scanners found for that commit. It doesn't by itself satisfy SOC 2 or any other framework; say that if asked.
+- **gitleaks and syft** aren't preinstalled on GitHub runners. Install pinned release binaries (see each tool's README); for syft, `anchore/sbom-action/download-syft` also works (check its README for the current major).
+
+## Security gate on PRs (justfile_maturity ≥ 2)
+
+Add to `ffflow-ci.yml`. No evidence on PRs: the scans gate the merge, and the merge workflow records evidence.
+
+```yaml
+  gate-security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - <stack setup steps>
+      - uses: extractions/setup-just@v4
+      - <install gitleaks>
+      - name: Vulnerabilities
+        run: just vulns
+      - name: Licences
+        run: just licenses
+      - name: Secrets
+        run: just secrets
+```
+
+Projects whose justfile predates 0.5.0 may only have `lic`; `licenses` is the name now, and `lic` stays as an alias.
 
 ## Template additions (L2)
 
@@ -229,9 +368,9 @@ specdrive (`just spec-audit`) is the **same tool** on every stack — a language
 
 ## Branch protection
 
-Require all gate jobs to pass on `main`. Tell the user to apply via GitHub UI or:
+Require all gate jobs to pass on `<pr_base>`. Tell the user to apply via GitHub UI or:
 ```bash
-gh api -X PUT repos/<org>/<repo>/branches/main/protection \
+gh api -X PUT repos/<org>/<repo>/branches/<pr_base>/protection \
   -f required_status_checks='{"strict":true,"contexts":["gate-1-structure","gate-2-correctness","gate-3-coverage","gate-4-maintainability"]}'
 ```
 
@@ -256,3 +395,6 @@ Don't run this automatically. Branch protection is a permissions-sensitive chang
 - Touching branch protection without confirmation.
 - Calling a tool or a skill that doesn't exist as a CLI command (`pnpm dlx claude-code --ci /audit`, `run: /fff:audit`). A skill runs inside Claude Code; a workflow step runs a shell.
 - Pinning `version:` on `pnpm/action-setup` alongside a `packageManager` field. Two sources of truth; they drift.
+- Hard-coding `main` in triggers when `branches` says otherwise.
+- Running only the `pr` tier anywhere. Every tier needs a `merge` or `nightly` home.
+- Deploying production from a job with no environment approval when `approval: required`.

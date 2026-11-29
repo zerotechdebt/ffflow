@@ -44,8 +44,14 @@ Thorough. Run on every push (slower, but still local).
 set -e
 echo "Running pre-push checks..."
 just check-all
+# Mechanical audit checks: each runs only when the project's justfile defines it
+has() { just --summary 2>/dev/null | tr ' ' '\n' | grep -qx "$1"; }
+if has check-architecture; then just check-architecture; fi
+if has check-docs; then just check-docs; fi
 echo "Pre-push checks passed"
 ```
+
+`check-architecture` (layer rules) and `check-docs` (CLAUDE.md drift) are the `audit` skill's mechanical checks. A project enables one by adding its recipe (`stack-init` does); no recipe, no step. Both are check-only and fast enough for pre-push. CI runs the same two (see `ci-gates`).
 
 `check-all` is level-aware (see `justfile`) and check-only: it calls `format-check` and `lint-check`, not the fixers. At L2+ it includes `spec-coverage`; at L3 it includes `spec-audit`. Hooks don't have to know — they just call `check-all`.
 
@@ -70,6 +76,9 @@ cat > .git/hooks/pre-push <<'EOF'
 #!/bin/bash
 set -e
 just check-all
+has() { just --summary 2>/dev/null | tr ' ' '\n' | grep -qx "$1"; }
+if has check-architecture; then just check-architecture; fi
+if has check-docs; then just check-docs; fi
 EOF
 chmod +x .git/hooks/pre-push
 ```
@@ -103,6 +112,18 @@ repos:
       - id: ffflow-check-all
         name: just check-all
         entry: just check-all
+        language: system
+        pass_filenames: false
+        stages: [pre-push]
+      - id: ffflow-check-architecture
+        name: just check-architecture (when defined)
+        entry: bash -c 'if just --summary | tr " " "\n" | grep -qx check-architecture; then just check-architecture; fi'
+        language: system
+        pass_filenames: false
+        stages: [pre-push]
+      - id: ffflow-check-docs
+        name: just check-docs (when defined)
+        entry: bash -c 'if just --summary | tr " " "\n" | grep -qx check-docs; then just check-docs; fi'
         language: system
         pass_filenames: false
         stages: [pre-push]
@@ -142,7 +163,7 @@ hooks-remove:
 
 - **Fast pre-commit.** Format / lint / typecheck checks only. Tests are pre-push.
 - **Check, don't fix.** Hooks and CI call `format-check` / `lint-check`. Fixing is a person's step.
-- **Thorough pre-push.** `check-all` mirrors what CI runs.
+- **Thorough pre-push.** `check-all` plus the mechanical checks mirror CI's gates. Slow test tiers (`test_tiers`) stay in CI; pre-push doesn't run `test-tier pr`.
 - **Match CI.** Hooks should fail for the same reasons CI does. CI calls the same recipes (see `ci-gates`). Surprises in CI = hooks aren't tight enough.
 - **Fail fast.** `set -e` exits on first error.
 

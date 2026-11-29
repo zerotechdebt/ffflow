@@ -1,17 +1,21 @@
 # Tier 3 production — Java hints
 
-Implements the [Tier 3 production](../tier-3-advanced.md) recipe contract for the Java stack. These are starting hints — Tier 3 recipes are highly project-specific. See the concept file for rules, safety guards, and per-environment configuration.
+Implements the [Tier 3 production](../tier-3-advanced.md) recipe contract for the Java stack. These are starting hints — Tier 3 recipes are highly project-specific. See the concept file for rules, deploy targets, promotion and per-environment configuration.
 
 ```just
+# Run the test classes for Java files changed since the PR base (Foo.java → FooTest; dev loop, not CI)
 test-smart:
-    mvn -q test -Dtest=$(git diff --name-only origin/main | grep Test.java | xargs -n1 basename)
+    #!/usr/bin/env bash
+    set -euo pipefail
+    tests=$(just affected | grep '\.java$' | xargs -r -n1 basename | sed 's/\.java$//; s/Test$//; s/$/Test/' | sort -u | paste -sd, -)
+    if [ -z "$tests" ]; then echo "test-smart: no Java changes since the PR base"; exit 0; fi
+    mvn -q test -Dtest="$tests" -Dsurefire.failIfNoSpecifiedTests=false
 
+# Run database migrations forward
 migrate:
     mvn -q liquibase:update
-
-deploy ENV:
-    mvn -q package
-    docker build -t myapp:$(git rev-parse HEAD) .
-    docker push myapp:$(git rev-parse HEAD)
-    kubectl --context={{ENV}} rollout restart deployment/myapp
 ```
+
+Name-mapping misses tests that exercise a class from elsewhere; it's a fast first pass, and CI runs the full tier.
+
+`deploy`: see the concept file's target table. The Dockerfile runs `mvn package`.

@@ -1,13 +1,17 @@
 # Tier 2 security — Python recipes
 
-Implements the [Tier 2 security](../tier-2-security.md) recipe contract for the Python stack. See that file for the recipe list, rules, CI integration, and anti-patterns. The `vulns` recipe reads the `vulns_threshold` variable defined there (from `.ffflow/stack.yaml`); include that variable line once in the justfile.
+Implements the [Tier 2 security](../tier-2-security.md) recipe contract for the Python stack. See that file for the recipe list, the shared recipes these call (`vulns_threshold`, `_suppressions`, `_evidence-dir`, `_license-deny`, `secrets`), suppressions, evidence, CI integration and anti-patterns.
+
+Tools (dev dependencies): `pip-audit`, `pip-licenses`, `cyclonedx-bom` (provides `cyclonedx-py`).
 
 ```just
-# Fail on any known vulnerability not ignored. pip-audit can't filter by severity,
-# so vulns_threshold doesn't apply here; ignore single findings with
-# `--ignore-vuln <ID>` (each with a tracking issue and expiry). Never modifies files.
+# Fail on any known vulnerability not suppressed (pip-audit has no severity filter, so vulns_threshold doesn't apply). Never modifies files.
 vulns:
-    uv run pip-audit
+    #!/usr/bin/env bash
+    set -euo pipefail
+    ev=$(just _evidence-dir)
+    ignores=$(just _suppressions vulns | sed 's/^/--ignore-vuln /' | tr '\n' ' ')
+    uv run pip-audit $ignores 2>&1 | tee ${ev:+"$ev/vulns.txt"}
 
 # Upgrade locked dependencies within their constraints, then re-scan. Review and commit uv.lock.
 vulns-fix:
@@ -15,11 +19,22 @@ vulns-fix:
     uv sync
     uv run pip-audit
 
-lic:
-    uv run pip-licenses --format=markdown --fail-on='GPL;LGPL;AGPL'
+# Fail on installed packages whose licence matches compliance.licenses.deny (default GPL;LGPL;AGPL; substring match). Never modifies files.
+licenses:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    ev=$(just _evidence-dir)
+    deny=$(just _license-deny); deny=${deny:-GPL;LGPL;AGPL}
+    skip=$(just _suppressions licenses | tr '\n' ' ')
+    uv run pip-licenses --from=mixed --partial-match --fail-on="$deny" ${skip:+--ignore-packages $skip} 2>&1 \
+      | tee ${ev:+"$ev/licenses.txt"}
 
+# Write a CycloneDX SBOM of the project environment (evidence folder, else ./sbom.json)
 sbom:
-    uv run cyclonedx-py -o sbom.json
+    #!/usr/bin/env bash
+    set -euo pipefail
+    ev=$(just _evidence-dir)
+    uv run cyclonedx-py environment --output-format JSON --output-file "${ev:-.}/sbom.json"
 
 doctor:
     @python --version
@@ -27,5 +42,11 @@ doctor:
     @just --version
     @command -v ruff && ruff --version
     @command -v mypy && mypy --version
+    @command -v gitleaks && gitleaks version
     @echo "Environment OK"
 ```
+
+Notes:
+- Python licence strings are free text from package metadata (`GPLv3`, `GNU General Public License v3 (GPLv3)`), not SPDX ids. `--partial-match` matches deny entries as substrings, so write them as the strings `uv run pip-licenses --from=mixed` prints. `GPL` also matches `LGPL`; that's the old default's intent.
+- `pip-licenses` sees the whole environment, dev tools included. To check runtime dependencies only, run it in an environment synced without dev groups (`uv sync --no-dev`).
+- Suppressed vulnerability ids go to pip-audit as `--ignore-vuln`; suppressed licence ids are package names, passed as `--ignore-packages`.
